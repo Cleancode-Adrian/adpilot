@@ -89,16 +89,39 @@ export interface CareTask {
     source?: string | null;
     requester?: { name?: string; email?: string; phone?: string; agency?: string; at?: string } | null;
     client?: { id: number; name: string; agency?: { id: number; name: string } | null } | null;
+    /** full | quick | updates | summary – rodzaj kontroli */
+    kind?: string | null;
+    checklist?: ChecklistSection[] | null;
+}
+
+export type CheckStatus = 'ok' | 'uwaga' | 'blad';
+
+export interface ChecklistItem {
+    text: string;
+    expected?: string | null;
+    status?: CheckStatus | null;
+    comment?: string | null;
+}
+
+export interface ChecklistSection {
+    section: string;
+    items: ChecklistItem[];
 }
 
 export interface CareTemplate {
     id: number;
     title: string;
     description: string | null;
-    frequency: 'monthly' | 'quarterly' | 'semiannual' | 'yearly';
+    frequency: 'monthly' | 'quarterly' | 'semiannual' | 'yearly' | 'weekly' | 'nth_weekday' | 'last_workday';
     start_month: number;
     due_day: number;
     active: boolean;
+    /** dni tygodnia 1 (pon) – 7 (nd) dla rytmu tygodniowego */
+    weekdays?: number[] | null;
+    nth?: number | null;
+    starts_on?: string | null;
+    schedule_label?: string;
+    checklist?: ChecklistSection[] | null;
 }
 
 export interface Stat {

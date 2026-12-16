@@ -6,6 +6,7 @@ use App\Models\CareTask;
 use App\Models\CareTemplate;
 use App\Models\Client;
 use App\Services\Care\CarePlanner;
+use App\Services\Care\CareStatusMail;
 use App\Services\Work\TaskTimer;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
@@ -76,6 +77,7 @@ class CareController extends Controller
                 ->where('period', '<=', CarePlanner::period())
                 ->groupBy('period')->orderByDesc('period')->limit(12)->get(),
             'frequencies' => collect(CareTemplate::FREQUENCIES)->map(fn ($f) => $f['label']),
+            'weekdays' => CareTemplate::WEEKDAYS,
             'presets' => collect(CarePlanner::PRESETS)->map(fn ($p) => ['label' => $p['label'], 'count' => count($p['items'])]),
         ]);
     }
@@ -126,6 +128,33 @@ class CareController extends Controller
         return back();
     }
 
+    /** Punkt checklisty przy zadaniu: status OK / UWAGA / BŁĄD i komentarz. */
+    public function updateChecklist(Request $request, CareTask $task)
+    {
+        $data = $request->validate([
+            'section' => 'required|integer|min:0',
+            'item' => 'required|integer|min:0',
+            'status' => ['sometimes', 'nullable', Rule::in(array_keys(CareTask::CHECK_STATUSES))],
+            'comment' => 'sometimes|nullable|string|max:2000',
+        ]);
+        $list = $task->checklist ?? [];
+        abort_unless(isset($list[$data['section']]['items'][$data['item']]), 404);
+        foreach (['status', 'comment'] as $k) {
+            if (array_key_exists($k, $data)) {
+                $list[$data['section']]['items'][$data['item']][$k] = $data[$k];
+            }
+        }
+        $task->update(['checklist' => $list]);
+
+        return back();
+    }
+
+    /** Gotowy status po kontroli (albo podsumowanie miesiąca) do wklejenia w mail. */
+    public function statusText(CareTask $task, CareStatusMail $mail)
+    {
+        return response()->json($mail->for($task));
+    }
+
     public function destroyTask(Request $request, CareTask $task)
     {
         // Zadanie z planu wróciłoby przy następnym planowaniu – oznaczamy je jako pominięte
@@ -154,20 +183,29 @@ class CareController extends Controller
     {
         $template->update($this->templateData($request, partial: true));
 
-        // Zmiany przenoś na jeszcze niewykonane zadania z bieżącego i przyszłych miesięcy
-        $template->tasks()->todo()->where('period', '>=', CarePlanner::period())->get()->each(function (CareTask $t) use ($template) {
-            [$y, $m] = explode('-', $t->period);
-            $first = CarbonImmutable::create((int) $y, (int) $m, 1);
-            $t->update([
-                'title' => $template->title,
-                'description' => $template->description,
-                'due_date' => $first->day(min($template->due_day, $first->daysInMonth))->toDateString(),
-            ]);
-        });
-        // Wyłączone / zmienione cyklicznie: usuń niewykonane zadania, które już nie wypadają
-        $template->tasks()->todo()->where('period', '>=', CarePlanner::period())->get()
-            ->filter(fn (CareTask $t) => ! $template->active || ! $template->isDueIn((int) substr($t->period, 5, 2)))
-            ->each->delete();
+        $open = $template->tasks()->todo()->where('period', '>=', CarePlanner::period())->get();
+        if ($template->isCalendar()) {
+            // Rytm z kalendarza: niewykonane zadania od dziś dostają nową treść, a te, które już nie wypadają, znikają
+            $open->where('due_date', '>=', now()->toDateString())->each(function (CareTask $t) use ($template) {
+                [$y, $m] = explode('-', $t->period);
+                $due = $template->active ? ($template->datesIn(CarbonImmutable::create((int) $y, (int) $m, 1))[$t->slot] ?? null) : null;
+                $due ? $t->update(['title' => $template->title, 'description' => $template->description, 'kind' => $template->kind]) : $t->delete();
+            });
+        } else {
+            // Zmiany przenoś na jeszcze niewykonane zadania z bieżącego i przyszłych miesięcy
+            $open->each(function (CareTask $t) use ($template) {
+                [$y, $m] = explode('-', $t->period);
+                $first = CarbonImmutable::create((int) $y, (int) $m, 1);
+                $t->update([
+                    'title' => $template->title,
+                    'description' => $template->description,
+                    'due_date' => $first->day(min($template->due_day, $first->daysInMonth))->toDateString(),
+                ]);
+            });
+            // Wyłączone / zmienione cyklicznie: usuń niewykonane zadania, które już nie wypadają
+            $open->filter(fn (CareTask $t) => $t->slot !== '' || ! $template->active || ! $template->isDueIn((int) substr($t->period, 5, 2)))
+                ->each->delete();
+        }
         $this->planner->ensureMonth($template->client);
 
         return back()->with('success', 'Zapisano plan.');
@@ -196,14 +234,25 @@ class CareController extends Controller
     {
         $req = $partial ? 'sometimes|' : '';
 
-        return $request->validate([
+        $calendar = in_array($request->input('frequency'), CareTemplate::CALENDAR, true);
+        $data = $request->validate([
             'title' => $req.'required|string|max:255',
             'description' => 'sometimes|nullable|string|max:5000',
             'frequency' => [$partial ? 'sometimes' : 'required', Rule::in(array_keys(CareTemplate::FREQUENCIES))],
             'start_month' => 'sometimes|integer|min:1|max:12',
-            'due_day' => $req.'required|integer|min:1|max:31',
+            'due_day' => ($calendar ? 'sometimes|' : $req.'required|').'integer|min:1|max:31',
+            'weekdays' => [Rule::requiredIf(in_array($request->input('frequency'), ['weekly', 'nth_weekday'], true)), 'nullable', 'array', 'max:7'],
+            'weekdays.*' => 'integer|min:1|max:7',
+            'nth' => [Rule::requiredIf($request->input('frequency') === 'nth_weekday'), 'nullable', 'integer', 'min:1', 'max:5'],
+            'starts_on' => 'sometimes|nullable|date',
             'active' => 'sometimes|boolean',
         ]) + ($partial ? [] : ['start_month' => (int) $request->input('start_month', now()->month)]);
+        if (isset($data['weekdays'])) {
+            $data['weekdays'] = array_values(array_unique(array_map('intval', $data['weekdays'])));
+            sort($data['weekdays']);
+        }
+
+        return $data;
     }
 
     private function month(Request $request): CarbonImmutable

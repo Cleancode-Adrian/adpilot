@@ -104,6 +104,8 @@ Route::middleware(['auth'])->group(function () {
     Route::get('clients/{client}/care', [CareController::class, 'index'])->name('clients.care');
     Route::post('clients/{client}/care/tasks', [CareController::class, 'storeTask'])->name('care.tasks.store');
     Route::patch('care/tasks/{task}', [CareController::class, 'updateTask'])->name('care.tasks.update');
+    Route::patch('care/tasks/{task}/checklist', [CareController::class, 'updateChecklist'])->name('care.tasks.checklist');
+    Route::get('care/tasks/{task}/status-text', [CareController::class, 'statusText'])->name('care.tasks.status-text');
     Route::delete('care/tasks/{task}', [CareController::class, 'destroyTask'])->name('care.tasks.destroy');
     Route::post('clients/{client}/care/templates', [CareController::class, 'storeTemplate'])->name('care.templates.store');
     Route::post('clients/{client}/care/preset', [CareController::class, 'applyPreset'])->name('care.preset');

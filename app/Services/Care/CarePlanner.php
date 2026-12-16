@@ -83,19 +83,51 @@ class CarePlanner
             if ($t->created_at && $month->lt(CarbonImmutable::parse($t->created_at)->startOfMonth())) {
                 continue;
             }
+            if ($t->isCalendar()) {
+                // rytm tygodniowy / z kalendarza: osobne zadanie na każdy termin w miesiącu
+                foreach ($t->datesIn($month) as $slot => $due) {
+                    $task = CareTask::firstOrCreate(
+                        ['care_template_id' => $t->id, 'period' => $period, 'slot' => $slot],
+                        ['client_id' => $client->id, 'title' => $t->title, 'description' => $t->description, 'due_date' => $due,
+                            'kind' => $t->kind, 'checklist' => self::freshChecklist($t->checklist)],
+                    );
+                    $created += (int) $task->wasRecentlyCreated;
+                }
+
+                continue;
+            }
             $task = CareTask::firstOrCreate(
-                ['care_template_id' => $t->id, 'period' => $period],
+                ['care_template_id' => $t->id, 'period' => $period, 'slot' => ''],
                 [
                     'client_id' => $client->id,
                     'title' => $t->title,
                     'description' => $t->description,
                     'due_date' => $month->day(min($t->due_day, $month->daysInMonth))->toDateString(),
+                    'kind' => $t->kind,
+                    'checklist' => self::freshChecklist($t->checklist),
                 ],
             );
             $created += (int) $task->wasRecentlyCreated;
         }
 
         return $created;
+    }
+
+    /** Checklista do odhaczania przy zadaniu: kopia z planu, każdy punkt bez statusu i komentarza. */
+    public static function freshChecklist(?array $checklist): ?array
+    {
+        if (! $checklist) {
+            return null;
+        }
+
+        return array_values(array_map(fn (array $section) => [
+            'section' => (string) ($section['section'] ?? ''),
+            'report' => $section['report'] ?? null,
+            'items' => array_values(array_map(fn (array $i) => [
+                'text' => (string) $i['text'], 'expected' => $i['expected'] ?? null, 'report' => $i['report'] ?? null,
+                'status' => null, 'comment' => null,
+            ], $section['items'] ?? [])),
+        ], $checklist));
     }
 
     /** Dla wszystkich aktywnych klientów – wołane codziennie z harmonogramu. */

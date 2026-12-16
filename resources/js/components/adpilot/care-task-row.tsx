@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { date } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { type SharedData } from '@/types';
-import { type CareStatus, type CareTask } from '@/types/adpilot';
+import { type CareStatus, type CareTask, type ChecklistItem, type CheckStatus } from '@/types/adpilot';
 import { Link, router, usePage } from '@inertiajs/react';
 import {
     AlarmClock,
@@ -12,6 +12,7 @@ import {
     CalendarClock,
     ChevronDown,
     CircleSlash,
+    ClipboardCopy,
     Inbox,
     MessageSquare,
     Play,
@@ -179,6 +180,141 @@ function AmountInput({ task, onSave }: { task: CareTask; onSave: (amount: number
     );
 }
 
+const CHECK: { key: CheckStatus; label: string; on: string }[] = [
+    { key: 'ok', label: 'OK', on: 'border-[#1baf7a] bg-[#1baf7a]/15 text-[#0f7a53] dark:text-[#4fd6a4]' },
+    { key: 'uwaga', label: 'UWAGA', on: 'border-[#fab219] bg-[#fab219]/20 text-[#7a5600] dark:text-[#fab219]' },
+    { key: 'blad', label: 'BŁĄD', on: 'border-[#d03b3b] bg-[#d03b3b]/15 text-[#b42f2f] dark:text-[#f08080]' },
+];
+
+/** Postęp checklisty: ile punktów ma status i ile z nich to uwagi / błędy. */
+export const checklistStats = (task: CareTask) => {
+    const items = (task.checklist ?? []).flatMap((s) => s.items);
+    return {
+        total: items.length,
+        checked: items.filter((i) => i.status).length,
+        problems: items.filter((i) => i.status === 'uwaga' || i.status === 'blad').length,
+    };
+};
+
+function ChecklistRow({
+    item,
+    n,
+    onChange,
+}: {
+    item: ChecklistItem;
+    n: number;
+    onChange: (data: { status?: CheckStatus | null; comment?: string | null }) => void;
+}) {
+    const [comment, setComment] = useState(item.comment ?? '');
+    return (
+        <li className="grid gap-1.5 py-2 sm:grid-cols-[1fr_auto] sm:gap-3">
+            <div className="min-w-0">
+                <div className="text-sm">
+                    <span className="text-muted-foreground tabular-nums">{n}.</span> {item.text}
+                </div>
+                {item.expected && <div className="text-muted-foreground text-xs">Wynik: {item.expected}</div>}
+                <input
+                    value={comment}
+                    onChange={(e) => setComment(e.target.value)}
+                    onBlur={() => comment !== (item.comment ?? '') && onChange({ comment: comment || null })}
+                    onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+                    placeholder="Krótki komentarz (opcjonalnie)"
+                    className="border-input bg-background mt-1 h-7 w-full rounded-md border px-2 text-xs"
+                    aria-label={`Komentarz do punktu ${n}`}
+                />
+            </div>
+            <div className="flex shrink-0 items-start gap-1" role="group" aria-label={`Status punktu ${n}`}>
+                {CHECK.map((c) => (
+                    <button
+                        key={c.key}
+                        type="button"
+                        aria-pressed={item.status === c.key}
+                        onClick={() => onChange({ status: item.status === c.key ? null : c.key })}
+                        className={cn(
+                            'h-7 rounded-md border px-2 text-xs font-semibold transition',
+                            item.status === c.key ? c.on : 'text-muted-foreground hover:bg-muted',
+                        )}
+                    >
+                        {c.label}
+                    </button>
+                ))}
+            </div>
+        </li>
+    );
+}
+
+/** Checklista zadania: każdy punkt OK / UWAGA / BŁĄD + komentarz; na końcu gotowy status do maila. */
+function Checklist({ task }: { task: CareTask }) {
+    const [mail, setMail] = useState<{ to: string | null; subject: string; body: string } | null>(null);
+    const [copied, setCopied] = useState(false);
+    const stats = checklistStats(task);
+    const save = (section: number, item: number, data: { status?: CheckStatus | null; comment?: string | null }) =>
+        router.patch(`/care/tasks/${task.id}/checklist`, { section, item, ...data }, { preserveScroll: true, preserveState: true });
+    const loadMail = async () => {
+        const r = await fetch(`/care/tasks/${task.id}/status-text`, { headers: { Accept: 'application/json' } });
+        if (!r.ok) return;
+        const m = await r.json();
+        setMail(m);
+        try {
+            await navigator.clipboard.writeText(m.body);
+            setCopied(true);
+        } catch {
+            setCopied(false);
+        }
+    };
+    let n = 0;
+    return (
+        <div className="rounded-md border">
+            <div className="bg-muted/40 flex flex-wrap items-center gap-x-3 gap-y-1 border-b px-3 py-1.5 text-xs">
+                <span className="font-semibold">Checklista</span>
+                <span className="text-muted-foreground tabular-nums">
+                    sprawdzono {stats.checked}/{stats.total}
+                </span>
+                {stats.problems > 0 && <span className="font-medium text-[#b42f2f] dark:text-[#f08080]">uwagi / błędy: {stats.problems}</span>}
+            </div>
+            {(task.checklist ?? []).map((s, si) => (
+                <div key={si} className="px-3">
+                    <div className="pt-2 text-xs font-semibold tracking-wide uppercase">{s.section}</div>
+                    <ul className="divide-y">
+                        {s.items.map((item, ii) => (
+                            <ChecklistRow key={`${si}-${ii}`} item={item} n={++n} onChange={(d) => save(si, ii, d)} />
+                        ))}
+                    </ul>
+                </div>
+            ))}
+            <div className="border-t px-3 py-2">
+                <Button type="button" variant="outline" size="sm" onClick={loadMail}>
+                    <ClipboardCopy className="size-4" /> {task.kind === 'summary' ? 'Podsumowanie do maila' : 'Status do maila'}
+                </Button>
+                {mail && (
+                    <div className="mt-2 grid gap-1.5">
+                        <div className="text-muted-foreground text-xs">
+                            {copied ? 'Skopiowano do schowka. ' : ''}Wątek: „{mail.subject}”{mail.to ? ` · do: ${mail.to}` : ''} · pola w [nawiasach]
+                            uzupełnij ręcznie.
+                        </div>
+                        <textarea
+                            readOnly
+                            value={mail.body}
+                            rows={Math.min(18, mail.body.split('\n').length + 1)}
+                            onFocus={(e) => e.target.select()}
+                            className="border-input bg-background w-full rounded-md border px-3 py-2 font-mono text-xs"
+                            aria-label="Treść statusu do maila"
+                        />
+                        {mail.to && (
+                            <a
+                                className="text-xs underline"
+                                href={`mailto:${mail.to}?subject=${encodeURIComponent(mail.subject)}&body=${encodeURIComponent(mail.body)}`}
+                            >
+                                Otwórz w programie pocztowym
+                            </a>
+                        )}
+                    </div>
+                )}
+            </div>
+        </div>
+    );
+}
+
 export function CareTaskRow({ task, showPeriod = false, showClient = false }: { task: CareTask; showPeriod?: boolean; showClient?: boolean }) {
     const [open, setOpen] = useState(false);
     const [note, setNote] = useState(task.note ?? '');
@@ -187,6 +323,7 @@ export function CareTaskRow({ task, showPeriod = false, showClient = false }: { 
     const skipped = task.status === 'skipped';
     const running = !!task.timer_started_at;
     const now = useNow(running);
+    const check = checklistStats(task);
 
     const isAdmin = !!usePage<SharedData>().props.admin;
     const update = (data: { status?: CareStatus; note?: string | null; due_date?: string; minutes?: number | null; amount?: number | null }) =>
@@ -220,7 +357,7 @@ export function CareTaskRow({ task, showPeriod = false, showClient = false }: { 
                             )}
                             {task.title}
                         </span>
-                        {(task.description || task.note || done) && (
+                        {(task.description || task.note || done || task.checklist) && (
                             <ChevronDown className={cn('mt-0.5 size-4 shrink-0 opacity-50 transition', !open && '-rotate-90')} />
                         )}
                     </button>
@@ -255,6 +392,14 @@ export function CareTaskRow({ task, showPeriod = false, showClient = false }: { 
                                 <Timer className="size-3" /> {formatMinutes(task.minutes)}
                             </span>
                         )}
+                        {check.total > 0 && (
+                            <button type="button" onClick={() => setOpen(!open)} className="text-muted-foreground tabular-nums hover:underline">
+                                checklista {check.checked}/{check.total}
+                                {check.problems > 0 && (
+                                    <span className="font-medium text-[#b42f2f] dark:text-[#f08080]"> · uwagi: {check.problems}</span>
+                                )}
+                            </button>
+                        )}
                         {task.source === 'request' && task.requester?.name && (
                             <span className="text-muted-foreground">
                                 zgłosił(a): {task.requester.name}
@@ -284,6 +429,7 @@ export function CareTaskRow({ task, showPeriod = false, showClient = false }: { 
                     {open && (
                         <div className="mt-2 space-y-2">
                             {task.description && <p className="text-muted-foreground text-sm whitespace-pre-line">{task.description}</p>}
+                            {check.total > 0 && <Checklist task={task} />}
                             {task.source === 'request' && task.requester && (
                                 <p className="text-muted-foreground text-xs">
                                     Zgłoszenie od {task.requester.name ?? '—'}

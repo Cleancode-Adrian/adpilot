@@ -18,6 +18,7 @@ use App\Models\User;
 use App\Models\WpEvent;
 use App\Models\WpSite;
 use App\Services\Billing\BillingService;
+use App\Services\Care\CarePlanImporter;
 use App\Services\Care\CarePlanner;
 use App\Services\ClientSync;
 use App\Services\Demo\DemoDataGenerator;
@@ -43,6 +44,12 @@ Artisan::command('adpilot:create-admin {email} {name}', function (string $email,
     $this->line("Hasło tymczasowe: <comment>{$password}</comment>");
     $this->line('Zmień je po zalogowaniu: Ustawienia → Hasło.');
 })->purpose('Tworzy (lub resetuje) konto administratora z losowym hasłem');
+
+Artisan::command('care:import-plan {plan : nazwa pliku z database/care-plans, np. beefmarks}', function (CarePlanImporter $importer) {
+    $r = $importer->import($this->argument('plan'));
+    $this->info(($r['created_client'] ? 'Dodano klienta' : 'Klient już był').': '.$r['client']->name.' (#'.$r['client']->id.')');
+    $this->line("Zadania stałe w planie: {$r['templates']} · nowe zadania jednorazowe: {$r['tasks']} · nowe zadania z harmonogramu (ten i następny miesiąc): {$r['planned']}");
+})->purpose('Wgrywa gotowy plan opieki klienta (zadania stałe z checklistami + zadania na konkretne dni)');
 
 Artisan::command('adpilot:demo', function () {
     foreach ([DemoDataGenerator::createClient(), DemoDataGenerator::createLeadsClient()] as $client) {

@@ -12,8 +12,12 @@ import { useState } from 'react';
 type Frequencies = Record<CareTemplate['frequency'], string>;
 const MONTHS = ['sty', 'lut', 'mar', 'kwi', 'maj', 'cze', 'lip', 'sie', 'wrz', 'paź', 'lis', 'gru'];
 
+const CALENDAR = ['weekly', 'nth_weekday', 'last_workday'];
+const WEEKDAYS = ['pon', 'wt', 'śr', 'czw', 'pt', 'sob', 'nd'];
+const isCalendar = (f: CareTemplate['frequency']) => CALENDAR.includes(f);
+
 function monthsOf(t: Pick<CareTemplate, 'frequency' | 'start_month'>) {
-    const every = { monthly: 1, quarterly: 3, semiannual: 6, yearly: 12 }[t.frequency];
+    const every = { monthly: 1, quarterly: 3, semiannual: 6, yearly: 12, weekly: 1, nth_weekday: 1, last_workday: 1 }[t.frequency];
     if (every === 1) return '';
     return MONTHS.filter((_, i) => (((i + 1 - t.start_month) % every) + every) % every === 0).join(', ');
 }
@@ -56,7 +60,7 @@ function TemplateForm({
                         ))}
                     </NativeSelect>
                 </div>
-                {d.frequency !== 'monthly' && (
+                {d.frequency !== 'monthly' && !isCalendar(d.frequency) && (
                     <div className="grid gap-1.5">
                         <Label>Od miesiąca</Label>
                         <NativeSelect value={d.start_month} onChange={(e) => set('start_month', Number(e.target.value))}>
@@ -68,18 +72,64 @@ function TemplateForm({
                         </NativeSelect>
                     </div>
                 )}
-                <div className="grid gap-1.5">
-                    <Label>Termin (dzień)</Label>
-                    <Input
-                        type="number"
-                        min={1}
-                        max={31}
-                        className="w-24"
-                        value={d.due_day}
-                        onChange={(e) => set('due_day', Number(e.target.value))}
-                    />
-                </div>
+                {!isCalendar(d.frequency) && (
+                    <div className="grid gap-1.5">
+                        <Label>Termin (dzień)</Label>
+                        <Input
+                            type="number"
+                            min={1}
+                            max={31}
+                            className="w-24"
+                            value={d.due_day}
+                            onChange={(e) => set('due_day', Number(e.target.value))}
+                        />
+                    </div>
+                )}
+                {d.frequency === 'nth_weekday' && (
+                    <div className="grid gap-1.5">
+                        <Label>Który w miesiącu</Label>
+                        <NativeSelect value={d.nth ?? 1} onChange={(e) => set('nth', Number(e.target.value))}>
+                            {[1, 2, 3, 4].map((n) => (
+                                <option key={n} value={n}>
+                                    {n}.
+                                </option>
+                            ))}
+                        </NativeSelect>
+                    </div>
+                )}
             </div>
+            {(d.frequency === 'weekly' || d.frequency === 'nth_weekday') && (
+                <div className="grid gap-1.5">
+                    <Label>{d.frequency === 'weekly' ? 'Dni tygodnia' : 'Dzień tygodnia'}</Label>
+                    <div className="flex flex-wrap gap-1.5">
+                        {WEEKDAYS.map((w, i) => {
+                            const day = i + 1;
+                            const on = (d.weekdays ?? []).includes(day);
+                            return (
+                                <button
+                                    key={w}
+                                    type="button"
+                                    aria-pressed={on}
+                                    onClick={() =>
+                                        set(
+                                            'weekdays',
+                                            d.frequency === 'nth_weekday'
+                                                ? [day]
+                                                : on
+                                                  ? (d.weekdays ?? []).filter((x) => x !== day)
+                                                  : [...(d.weekdays ?? []), day].sort(),
+                                        )
+                                    }
+                                    className={`h-8 rounded-md border px-3 text-sm ${on ? 'bg-primary text-primary-foreground border-primary' : 'hover:bg-muted'}`}
+                                >
+                                    {w}
+                                </button>
+                            );
+                        })}
+                    </div>
+                    <p className="text-muted-foreground text-xs">Gdy termin wypada w dzień wolny, zadanie przechodzi na najbliższy dzień roboczy.</p>
+                </div>
+            )}
             <div className="grid gap-1.5">
                 <Label>Opis / checklista (opcjonalnie)</Label>
                 <textarea
@@ -90,7 +140,9 @@ function TemplateForm({
                     placeholder="Co dokładnie sprawdzić, gdzie, na co uważać…"
                 />
             </div>
-            {d.frequency !== 'monthly' && <p className="text-muted-foreground text-xs">Wypada w miesiącach: {monthsOf(d)}</p>}
+            {d.frequency !== 'monthly' && !isCalendar(d.frequency) && (
+                <p className="text-muted-foreground text-xs">Wypada w miesiącach: {monthsOf(d)}</p>
+            )}
             <div className="flex gap-2">
                 <Button type="submit" size="sm">
                     <Check className="size-4" /> {submitLabel}
@@ -115,7 +167,13 @@ function TemplateRow({ t, frequencies }: { t: CareTemplate; frequencies: Frequen
                     frequencies={frequencies}
                     submitLabel="Zapisz"
                     onCancel={() => setEditing(false)}
-                    onSubmit={(data) => router.patch(`/care/templates/${t.id}`, data, { preserveScroll: true, onSuccess: () => setEditing(false) })}
+                    onSubmit={({ title, description, frequency, start_month, due_day, weekdays, nth }) =>
+                        router.patch(
+                            `/care/templates/${t.id}`,
+                            { title, description, frequency, start_month, due_day, weekdays, nth },
+                            { preserveScroll: true, onSuccess: () => setEditing(false) },
+                        )
+                    }
                 />
             </li>
         );
@@ -132,8 +190,11 @@ function TemplateRow({ t, frequencies }: { t: CareTemplate; frequencies: Frequen
             <div className="min-w-0 flex-1">
                 <div className={`text-sm font-medium ${t.active ? '' : 'text-muted-foreground line-through'}`}>{t.title}</div>
                 <div className="text-muted-foreground text-xs">
-                    {frequencies[t.frequency]}
-                    {t.frequency !== 'monthly' && ` (${monthsOf(t)})`} · do {t.due_day}. dnia miesiąca{!t.active && ' · wstrzymane'}
+                    {isCalendar(t.frequency)
+                        ? t.schedule_label
+                        : `${frequencies[t.frequency]}${t.frequency !== 'monthly' ? ` (${monthsOf(t)})` : ''} · do ${t.due_day}. dnia miesiąca`}
+                    {!!t.checklist?.length && ` · checklista: ${t.checklist.reduce((n, s) => n + s.items.length, 0)} pkt`}
+                    {!t.active && ' · wstrzymane'}
                 </div>
             </div>
             <Button variant="ghost" size="sm" title="Edytuj" onClick={() => setEditing(true)}>
@@ -340,8 +401,12 @@ export default function Care({
                                     }}
                                     frequencies={frequencies}
                                     submitLabel="Dodaj do planu"
-                                    onSubmit={(data, reset) =>
-                                        router.post(`/clients/${client.id}/care/templates`, data, { preserveScroll: true, onSuccess: reset })
+                                    onSubmit={({ title, description, frequency, start_month, due_day, weekdays, nth }, reset) =>
+                                        router.post(
+                                            `/clients/${client.id}/care/templates`,
+                                            { title, description, frequency, start_month, due_day, weekdays, nth },
+                                            { preserveScroll: true, onSuccess: reset },
+                                        )
                                     }
                                 />
                             </div>
