@@ -48,7 +48,7 @@ class WebAuditor
         // 1. Najważniejsze podstrony – najpierw, zanim przejście po stronie zbliży się do limitu zapytań hostingu
         $inspection = $inspectionError = null;
         try {
-            $inspection = $this->inspector->inspect($audit->url, (array) ($audit->options['pages'] ?? []));
+            $inspection = $this->inspector->inspect($audit->url, (array) ($audit->options['pages'] ?? []), (bool) ($audit->options['only_listed'] ?? false));
         } catch (Throwable $e) {
             $inspectionError = $fail($e)['error'];
         }

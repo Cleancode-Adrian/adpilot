@@ -91,7 +91,8 @@ class PageInspector
      * @param  list<string>  $keyPages  wskazane najważniejsze podstrony – sprawdzane zamiast samodzielnie dobranej oferty / usługi / „o firmie”
      * @return array{pages: array<string, array>, findings: list<array>, facts: array}
      */
-    public function inspect(string $url, array $keyPages = []): array
+    /** @param bool $onlyListed tylko strona główna i wskazane podstrony – bez dobierania kontaktu / oferty / „o nas” (audyt listy stron) */
+    public function inspect(string $url, array $keyPages = [], bool $onlyListed = false): array
     {
         $this->findings = [];
         $root = rtrim($url, '/').'/';
@@ -121,7 +122,7 @@ class PageInspector
                 $keys['key'.(count($keys) + 1)] = $u;
             }
         }
-        if ($keys) {
+        if ($keys || $onlyListed) {
             // Wskazane podstrony: tylko strona główna + te podstrony (bez dokładania kontaktu / oferty)
             $toFetch = $keys;
         }
@@ -133,7 +134,7 @@ class PageInspector
         }
 
         // Przykładowa karta oferty / usługi – z oferty (albo strony głównej)
-        $detail = $keys ? null : $this->detailCandidate($pages['offer'] ?? null, $pages['home'], array_values(array_map(fn ($p) => $p['final_url'], $pages)));
+        $detail = $keys || $onlyListed ? null : $this->detailCandidate($pages['offer'] ?? null, $pages['home'], array_values(array_map(fn ($p) => $p['final_url'], $pages)));
         if ($detail) {
             $res = $this->withRendered($this->fetch([$detail]))[$detail] ?? null;
             if ($res) {
@@ -152,7 +153,25 @@ class PageInspector
                     $key ? 'Przywróć podstronę albo ustaw przekierowanie na jej aktualny adres.' : 'Przywróć podstronę albo popraw link w menu.', $p['url'], [$p['url']]);
             }
         }
-        $ok = array_filter($pages, fn ($p) => $p['ok']);
+        // Wskazana podstrona przekierowuje: na stronę główną (podstrony nie ma) albo pod inny adres
+        $homeUrl = $pages['home']['final_url'] ?? $root;
+        foreach ($pages as $role => $p) {
+            if (! str_starts_with($role, 'key') || ! $p['ok'] || $this->sameUrl($p['url'], $p['final_url'])) {
+                continue;
+            }
+            if ($this->sameUrl($p['final_url'], $homeUrl) || $this->sameUrl($p['final_url'], $root)) {
+                $pages[$role]['redirect_home'] = true;
+                $pages[$role]['label'] = $this->keyLabel($p['url'], null);
+                $this->add($role, 'page', 'Dostępność', 'pilne', 'Podstrona z listy przekierowuje na stronę główną – tej podstrony nie ma',
+                    'Adres '.$p['url'].' nie pokazuje własnej treści, tylko przekierowuje na stronę główną. Fraza, na którą miała pracować ta podstrona, nie ma już swojej strony – Google z czasem usunie ją z wyników, a strona główna nie zajmie jej miejsca. Treści tej podstrony nie dało się przeanalizować.',
+                    'Przywrócić podstronę pod tym adresem (albo przekierować na nową podstronę o tym samym temacie, nie na stronę główną). Jeśli podstrona ma nowy adres – podmienić go na liście.', $p['url'].' → '.$p['final_url'], [$p['url']]);
+            } else {
+                $this->add($role, 'page', 'Dostępność', 'drobne', 'Adres z listy przekierowuje pod inny adres',
+                    'Adres '.$p['url'].' przekierowuje na '.$p['final_url'].' – analiza dotyczy strony docelowej. Każde przekierowanie to dodatkowy czas ładowania i słabszy sygnał dla Google.',
+                    'Podmienić adres na liście oraz w linkach na stronie (menu, treść) na docelowy: '.$p['final_url'].'.', null, [$p['url']]);
+            }
+        }
+        $ok = array_filter($pages, fn ($p) => $p['ok'] && empty($p['redirect_home']));
 
         $this->checkSite($ok);
         $this->checkLanguage($ok);

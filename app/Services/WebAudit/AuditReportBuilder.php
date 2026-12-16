@@ -38,7 +38,7 @@ class AuditReportBuilder
         // --- sekcje
         $sections = [];
         foreach ($pages as $role => $p) {
-            $sections[] = ['key' => $role, 'title' => $p['label'], 'subtitle' => self::PAGE_SUBTITLE[$role] ?? (str_starts_with($role, 'key') ? 'Podstrona wskazana do audytu: treść, linki, obrazy, formularze' : null), 'url' => $p['final_url'] ?? $p['url'],
+            $sections[] = ['key' => $role, 'title' => $p['label'], 'subtitle' => self::PAGE_SUBTITLE[$role] ?? (str_starts_with($role, 'key') ? 'Podstrona wskazana do audytu: treść, linki, obrazy, formularze' : null), 'url' => str_starts_with($role, 'key') ? $p['url'] : ($p['final_url'] ?? $p['url']),
                 'findings' => array_values(array_filter($findings, fn ($f) => $f['section'] === 'page' && $f['page'] === $role))];
         }
         $sections[] = ['key' => 'site', 'title' => 'Cała strona: spójność i wiarygodność', 'subtitle' => 'Rzeczy, które dotyczą wszystkich podstron', 'url' => null,
@@ -90,8 +90,8 @@ class AuditReportBuilder
             'industry' => $ai['company']['industry'] ?? null,
             'summary' => $ai['summary'] ?? $this->fallbackSummary($counts, count($pages), $all),
             'strengths' => array_values(array_filter($ai['strengths'] ?? $this->fallbackStrengths($areas))),
-            'pages' => array_values(array_map(fn ($p) => ['role' => $p['role'], 'label' => $p['label'], 'url' => $p['final_url'] ?? $p['url'], 'title' => $p['title'] ?? null,
-                'ok' => $p['ok'], 'status' => $p['status'], 'outline' => $this->outline($p['headings'] ?? []), 'seo' => $p['seo_card'] ?? null], $pages)),
+            'pages' => array_values(array_map(fn ($p) => ['role' => $p['role'], 'label' => $p['label'], 'url' => str_starts_with($p['role'], 'key') ? $p['url'] : ($p['final_url'] ?? $p['url']), 'title' => $p['title'] ?? null,
+                'ok' => $p['ok'], 'status' => $p['status'], 'outline' => empty($p['redirect_home']) ? $this->outline($p['headings'] ?? []) : [], 'seo' => $p['seo_card'] ?? null], $pages)),
             'performance' => [
                 'mobile' => $this->psSummary($areas['speed']['pagespeed'] ?? null),
                 'desktop' => $this->psSummary($areas['speed']['desktop'] ?? null),

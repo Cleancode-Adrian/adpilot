@@ -87,7 +87,7 @@ class AuditBatch extends Model
                     'created_by' => $batch->created_by,
                     'audit_batch_id' => $batch->id,
                     'client_id' => Client::where('website_url', $item->url)->value('id'),
-                    'options' => ['pages' => $item->pages ?? [], 'ai' => (bool) ($batch->options['ai'] ?? true)],
+                    'options' => ['pages' => $item->pages ?? [], 'only_listed' => true, 'ai' => (bool) ($batch->options['ai'] ?? true)],
                     'followup_off' => true, // strony z listy to nie potencjalni klienci – bez przypomnień o kontakcie
                 ]);
                 $item->update(['web_audit_id' => $audit->id, 'summary' => null]);

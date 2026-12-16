@@ -436,4 +436,24 @@ class DetailedAuditTest extends TestCase
         $this->get(route('public.web-audit', $audit->token))->assertOk()
             ->assertSee('NOINDEX – niewidoczna w Google')->assertSee('raport wewnętrzny')->assertDontSee('Propozycje rozbudowy')->assertDontSee('Chcesz, żebyśmy to poprawili?');
     }
+    public function test_listed_page_redirecting_to_home_is_urgent_and_only_listed_pages_are_audited(): void
+    {
+        config(['adpilot.pagespeed.enabled' => false]);
+        $home = '<!doctype html><html lang="pl"><head><title>Okna aluminiowe | Firma</title></head><body><nav><a href="/kontakt/">Kontakt</a><a href="/oferta/">Oferta</a></nav>'
+            .'<main><h1>Okna i fasady</h1><p>'.str_repeat('Produkujemy okna. ', 30).'</p></main></body></html>';
+        Http::fake(fn (Request $r) => match (rtrim($r->url(), '/')) {
+            'https://okna.example' => Http::response($home, 200, ['Content-Type' => 'text/html; charset=UTF-8']),
+            'https://okna.example/okna-aluminiowe' => Http::response('', 301, ['Location' => 'https://okna.example']),
+            default => Http::response('<html><head><title>Inna</title></head><body><h1>Inna</h1></body></html>', 200, ['Content-Type' => 'text/html; charset=UTF-8']),
+        });
+
+        $r = app(PageInspector::class)->inspect('https://okna.example', ['https://okna.example/okna-aluminiowe/'], true);
+        $this->assertSame(['home', 'key1'], array_keys($r['pages']), 'tylko strona główna i podstrona z listy');
+        $key1 = collect($r['findings'])->where('page', 'key1');
+        $this->assertSame(['Podstrona z listy przekierowuje na stronę główną – tej podstrony nie ma'], $key1->pluck('title')->all(), 'bez analizy treści strony głównej jako podstrony');
+        $this->assertSame('pilne', $key1->first()['sev']);
+        $this->assertSame('okna aluminiowe', $r['pages']['key1']['label']);
+
+        $this->assertSame(['home'], array_keys(app(PageInspector::class)->inspect('https://okna.example', [], true)['pages']), 'lista bez podstron: tylko strona główna');
+    }
 }
