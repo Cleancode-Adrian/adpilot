@@ -16,13 +16,14 @@ import {
     ScanSearch,
     ShieldCheck,
     Sun,
+    Target,
     UsersRound,
     Wallet,
 } from 'lucide-react';
 import AppLogo from './app-logo';
 
 export function AppSidebar() {
-    const { admin, care_due, wp_alerts, sites_down, requests_new } = usePage<SharedData>().props;
+    const { admin, care_due, wp_alerts, sites_down, requests_new, leads_hot } = usePage<SharedData>().props;
 
     // Menu w grupach wg rodzaju pracy: start → praca dla klientów → sprzedaż → finanse → reklamy → administracja
     const start: NavItem[] = [{ title: 'Dziś', url: '/today', icon: Sun, badge: (sites_down ?? 0) + (requests_new ?? 0) }];
@@ -33,6 +34,7 @@ export function AppSidebar() {
         { title: 'Zgłoszenia', url: '/requests', icon: Inbox, badge: requests_new },
     ];
     const sales: NavItem[] = [
+        { title: 'Leady', url: '/leads', icon: Target, badge: leads_hot },
         { title: 'Audyt strony', url: '/audits', icon: ScanSearch },
         { title: 'Audyt zbiorczy', url: '/audit-batches', icon: Layers },
         ...(admin ? [{ title: 'Oferty', url: '/quotes', icon: FileSignature }] : []),

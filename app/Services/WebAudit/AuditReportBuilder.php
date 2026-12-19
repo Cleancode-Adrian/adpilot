@@ -100,6 +100,7 @@ class AuditReportBuilder
                 'pages' => $inspection['performance']['pages'] ?? [],
                 'totals' => $inspection['performance']['totals'] ?? null,
             ],
+            'contact' => ['emails' => array_slice($inspection['facts']['emails'] ?? [], 0, 5), 'phones' => array_slice($inspection['facts']['phones'] ?? [], 0, 3)], // dane kontaktowe ze strony (leady)
             'inspection_error' => $inspectionError,
             'blocked' => $blocked, // zabezpieczenie serwera, które w trakcie audytu pokazało ekran weryfikacji
             'legal' => $legal,

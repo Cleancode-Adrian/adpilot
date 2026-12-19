@@ -34,6 +34,7 @@ export interface SharedData {
     timer: { id: number; title: string; minutes: number; started_at: string; client: { id: number; name: string } | null } | null;
     requests_new: number;
     care_due: number;
+    leads_hot: number;
     wp_alerts: number;
     sites_down: number;
     vault?: { unlocked_until: number | null; seconds: number };

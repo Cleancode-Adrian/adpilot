@@ -3,6 +3,7 @@
 use App\Http\Controllers\Admin\AdminController;
 use App\Http\Controllers\AgencyController;
 use App\Http\Controllers\AuditBatchController;
+use App\Http\Controllers\LeadController;
 use App\Http\Controllers\AuditController;
 use App\Http\Controllers\BillingController;
 use App\Http\Controllers\CareController;
@@ -144,6 +145,17 @@ Route::middleware(['auth'])->group(function () {
     Route::delete('audits/{audit}', [WebAuditController::class, 'destroy'])->name('audits.destroy');
 
     // Audyt zbiorczy: lista stron (wklejona albo z arkusza Google) → jeden wspólny raport
+    // Pozyskiwanie klientów
+    Route::get('leads', [LeadController::class, 'index'])->name('leads.index');
+    Route::post('leads', [LeadController::class, 'store'])->name('leads.store');
+    Route::post('leads/search', [LeadController::class, 'search'])->middleware('throttle:10,1')->name('leads.search');
+    Route::post('leads/audit-all', [LeadController::class, 'auditAll'])->middleware('throttle:6,1')->name('leads.audit-all');
+    Route::patch('leads/{lead}', [LeadController::class, 'update'])->name('leads.update');
+    Route::post('leads/{lead}/audit', [LeadController::class, 'audit'])->middleware('throttle:30,1')->name('leads.audit');
+    Route::post('leads/{lead}/message', [LeadController::class, 'message'])->name('leads.message');
+    Route::post('leads/{lead}/send', [LeadController::class, 'send'])->middleware('throttle:30,1')->name('leads.send');
+    Route::delete('leads/{lead}', [LeadController::class, 'destroy'])->name('leads.destroy');
+
     Route::get('audit-batches', [AuditBatchController::class, 'index'])->name('audit-batches.index');
     Route::post('audit-batches', [AuditBatchController::class, 'store'])->middleware('throttle:20,1')->name('audit-batches.store');
     Route::get('audit-batches/{batch}', [AuditBatchController::class, 'show'])->name('audit-batches.show');

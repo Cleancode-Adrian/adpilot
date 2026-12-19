@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Jobs\RunWebAuditJob;
 use App\Models\Client;
+use App\Models\Lead;
 use App\Models\Setting;
 use App\Models\WebAudit;
 use App\Services\WebAudit\AuditReportBuilder;
@@ -109,7 +110,14 @@ class WebAuditController extends Controller
 
     public function public(string $token)
     {
-        return view('audits.public', $this->viewData(WebAudit::where('token', $token)->where('status', 'done')->firstOrFail(), false));
+        $audit = WebAudit::where('token', $token)->where('status', 'done')->firstOrFail();
+        if (! auth()->check()) {
+            // potencjalny klient otworzył raport z wiadomości – sygnał, że warto zadzwonić
+            Lead::where('web_audit_id', $audit->id)->where('status', '!=', 'new')->get()
+                ->each(fn (Lead $l) => $l->update(['report_views' => $l->report_views + 1, 'report_viewed_at' => $l->report_viewed_at ?? now()]));
+        }
+
+        return view('audits.public', $this->viewData($audit, false));
     }
 
     public function pdf(string $token)

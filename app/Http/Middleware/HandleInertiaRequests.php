@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Models\CareTask;
+use App\Models\Lead;
 use App\Models\Setting;
 use App\Models\SiteMonitor;
 use App\Models\WpEvent;
@@ -81,6 +82,9 @@ class HandleInertiaRequests extends Middleware
             // Alerty WordPress do sprawdzenia (krytyczne i ostrzeżenia) – znaczek przy „Wszyscy klienci”
             'wp_alerts' => fn () => $request->user() ? WpEvent::alerts()->whereHas('client', fn ($q) => $q->active())->count() : 0,
             'vault' => fn () => ['unlocked_until' => (int) $request->session()->get('vault.unlocked_until') ?: null, 'seconds' => (int) config('adpilot.security.vault_unlock_seconds')],
+            // Leady do kontaktu: firma otworzyła raport albo minął termin przypomnienia
+            'leads_hot' => fn () => $request->user() ? Lead::where('status', 'contacted')
+                ->where(fn ($q) => $q->whereNotNull('report_viewed_at')->orWhere('followup_at', '<=', now()))->count() : 0,
             'sites_down' => fn () => $request->user() ? SiteMonitor::where('enabled', true)->where('status', 'down')->whereHas('client', fn ($q) => $q->active())->count() : 0,
             'admin' => fn () => $request->user()?->is_admin ? [
                 'problems' => app(SystemStatus::class)->problemCount(),

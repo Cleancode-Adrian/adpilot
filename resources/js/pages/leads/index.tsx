@@ -1,0 +1,449 @@
+import { EmptyState, NativeSelect, Section } from '@/components/adpilot/ui';
+import InputError from '@/components/input-error';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import AppLayout from '@/layouts/app-layout';
+import { dateTime } from '@/lib/format';
+import { cn } from '@/lib/utils';
+import { Head, router, useForm, usePage } from '@inertiajs/react';
+import { ChevronDown, ExternalLink, Eye, Mail, MapPin, Phone, RefreshCw, ScanSearch, Search, Send, Star, Trash2, UserPlus } from 'lucide-react';
+import { useState } from 'react';
+
+interface Lead {
+    id: number;
+    name: string;
+    industry: string | null;
+    city: string | null;
+    address: string | null;
+    phone: string | null;
+    email: string | null;
+    website_url: string | null;
+    source: string;
+    maps_url: string | null;
+    rating: number | null;
+    reviews: number | null;
+    status: string;
+    score: number | null;
+    hooks: string[] | null;
+    message_subject: string | null;
+    message_body: string | null;
+    notes: string | null;
+    contacted_at: string | null;
+    followup_at: string | null;
+    report_viewed_at: string | null;
+    report_views: number;
+    audit: { id: number; status: 'pending' | 'running' | 'done' | 'failed'; score: number | null; url: string | null } | null;
+}
+
+const short = (url: string) => url.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '');
+
+/** Ocena leada: liczba + słowo (kolor tylko pomocniczo). */
+function ScoreBadge({ lead }: { lead: Lead }) {
+    if (lead.audit && (lead.audit.status === 'pending' || lead.audit.status === 'running')) {
+        return (
+            <span className="text-muted-foreground inline-flex items-center gap-1 text-xs">
+                <RefreshCw className="size-3 animate-spin" /> audyt trwa
+            </span>
+        );
+    }
+    if (lead.score === null) return <span className="text-muted-foreground text-xs">bez audytu</span>;
+    const [label, cls] =
+        lead.score >= 70
+            ? ['dużo do poprawy', 'border-[#d03b3b]/40 bg-[#d03b3b]/10 text-[#b42f2f] dark:text-[#f08080]']
+            : lead.score >= 40
+              ? ['sporo do poprawy', 'border-[#fab219]/50 bg-[#fab219]/15 text-[#7a5600] dark:text-[#fab219]']
+              : ['niewiele do poprawy', 'text-muted-foreground'];
+    return (
+        <span className={cn('inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium', cls)}>
+            <span className="tabular-nums">{lead.score}</span> {label}
+        </span>
+    );
+}
+
+function LeadRow({ lead, statuses, variants }: { lead: Lead; statuses: Record<string, string>; variants: Record<string, string> }) {
+    const [open, setOpen] = useState(false);
+    const [subject, setSubject] = useState(lead.message_subject ?? '');
+    const [body, setBody] = useState(lead.message_body ?? '');
+    const [email, setEmail] = useState(lead.email ?? '');
+    const [notes, setNotes] = useState(lead.notes ?? '');
+    const [variant, setVariant] = useState(Object.keys(variants)[0]);
+    const errors = usePage().props.errors as Record<string, string>;
+    const patch = (data: Record<string, string | null>) => router.patch(`/leads/${lead.id}`, data, { preserveScroll: true, preserveState: true });
+    const post = (path: string, data: Record<string, string> = {}, onSuccess?: () => void) =>
+        router.post(`/leads/${lead.id}/${path}`, data, { preserveScroll: true, onSuccess });
+    const followupDue = lead.status === 'contacted' && !!lead.followup_at && new Date(lead.followup_at) <= new Date();
+
+    return (
+        <li className="rounded-lg border">
+            <div className="flex flex-wrap items-start gap-3 px-3 py-2">
+                <button type="button" onClick={() => setOpen(!open)} className="flex min-w-0 flex-1 items-start gap-2 text-left" aria-expanded={open}>
+                    <ChevronDown className={cn('mt-1 size-4 shrink-0 opacity-50 transition', !open && '-rotate-90')} />
+                    <span className="min-w-0">
+                        <span className="block text-sm font-medium">{lead.name}</span>
+                        <span className="text-muted-foreground block text-xs">
+                            {[lead.industry, lead.city].filter(Boolean).join(' · ')}
+                            {lead.website_url ? ` · ${short(lead.website_url)}` : ' · brak strony'}
+                            {lead.rating !== null && (
+                                <>
+                                    {' · '}
+                                    <Star className="inline size-3 align-[-1px]" /> {lead.rating.toFixed(1).replace('.', ',')} ({lead.reviews ?? 0})
+                                </>
+                            )}
+                        </span>
+                        {!!lead.hooks?.length && <span className="mt-0.5 block text-xs">{lead.hooks.join(' · ')}</span>}
+                    </span>
+                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                    {lead.report_viewed_at && (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-[#2a78d6]/40 bg-[#2a78d6]/10 px-2 py-0.5 text-xs font-medium text-[#1f5fae] dark:text-[#7db3f0]">
+                            <Eye className="size-3" /> otworzył raport{lead.report_views > 1 ? ` ×${lead.report_views}` : ''}
+                        </span>
+                    )}
+                    {followupDue && <span className="text-xs font-medium text-[#b42f2f] dark:text-[#f08080]">czas na ponowny kontakt</span>}
+                    <ScoreBadge lead={lead} />
+                    {lead.status !== 'new' && <span className="text-muted-foreground text-xs">{statuses[lead.status]}</span>}
+                </div>
+            </div>
+
+            {open && (
+                <div className="grid gap-3 border-t px-3 py-3">
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+                        {lead.website_url && (
+                            <a href={lead.website_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 underline">
+                                <ExternalLink className="size-3" /> strona
+                            </a>
+                        )}
+                        {lead.maps_url && (
+                            <a href={lead.maps_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 underline">
+                                <MapPin className="size-3" /> wizytówka Google
+                            </a>
+                        )}
+                        {lead.phone && (
+                            <a href={`tel:${lead.phone.replace(/\s/g, '')}`} className="inline-flex items-center gap-1 underline">
+                                <Phone className="size-3" /> {lead.phone}
+                            </a>
+                        )}
+                        {lead.audit?.url && (
+                            <a href={lead.audit.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 underline">
+                                <ScanSearch className="size-3" /> raport z audytu ({lead.audit.score}/100)
+                            </a>
+                        )}
+                        {lead.address && <span className="text-muted-foreground">{lead.address}</span>}
+                        {lead.contacted_at && <span className="text-muted-foreground">wysłano {dateTime(lead.contacted_at)}</span>}
+                    </div>
+
+                    <div className="flex flex-wrap items-end gap-2">
+                        {lead.website_url && (
+                            <Button variant="outline" size="sm" onClick={() => post('audit')}>
+                                <ScanSearch className="size-4" /> {lead.audit ? 'Powtórz audyt' : 'Audytuj stronę'}
+                            </Button>
+                        )}
+                        <div className="grid gap-1">
+                            <Label className="text-xs">Szkic wiadomości</Label>
+                            <div className="flex gap-2">
+                                <NativeSelect value={variant} onChange={(e) => setVariant(e.target.value)}>
+                                    {Object.entries(variants).map(([k, v]) => (
+                                        <option key={k} value={k}>
+                                            {v}
+                                        </option>
+                                    ))}
+                                </NativeSelect>
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() =>
+                                        (!body || confirm('Zastąpić obecną treść nowym szkicem?')) &&
+                                        router.post(
+                                            `/leads/${lead.id}/message`,
+                                            { variant },
+                                            {
+                                                preserveScroll: true,
+                                                onSuccess: (page) => {
+                                                    const fresh = (page.props.leads as Lead[]).find((l) => l.id === lead.id);
+                                                    setSubject(fresh?.message_subject ?? '');
+                                                    setBody(fresh?.message_body ?? '');
+                                                },
+                                            },
+                                        )
+                                    }
+                                >
+                                    Przygotuj
+                                </Button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div className="grid gap-2">
+                        <div className="grid gap-2 sm:grid-cols-[1fr_2fr]">
+                            <Input
+                                type="email"
+                                value={email}
+                                onChange={(e) => setEmail(e.target.value)}
+                                onBlur={() => email !== (lead.email ?? '') && patch({ email: email || null })}
+                                placeholder="adres e-mail firmy"
+                                aria-label="Adres e-mail firmy"
+                            />
+                            <Input
+                                value={subject}
+                                onChange={(e) => setSubject(e.target.value)}
+                                onBlur={() => subject !== (lead.message_subject ?? '') && patch({ message_subject: subject || null })}
+                                placeholder="temat wiadomości"
+                                aria-label="Temat wiadomości"
+                            />
+                        </div>
+                        <textarea
+                            value={body}
+                            onChange={(e) => setBody(e.target.value)}
+                            onBlur={() => body !== (lead.message_body ?? '') && patch({ message_body: body || null })}
+                            rows={body ? Math.min(16, body.split('\n').length + 1) : 3}
+                            placeholder="Treść pierwszej wiadomości – kliknij „Przygotuj”, a potem popraw po swojemu. Zapisuje się automatycznie."
+                            className="border-input bg-background w-full rounded-md border px-3 py-2 text-sm"
+                            aria-label="Treść wiadomości"
+                        />
+                        <InputError message={errors?.send} />
+                        <div className="flex flex-wrap items-center gap-2">
+                            {lead.status === 'new' && (
+                                <>
+                                    <Button
+                                        size="sm"
+                                        disabled={!email || !body}
+                                        onClick={() => confirm(`Wysłać wiadomość do ${email}?`) && post('send')}
+                                        title="Wysyła z poczty panelu; odpowiedź przyjdzie na Twój adres"
+                                    >
+                                        <Send className="size-4" /> Wyślij
+                                    </Button>
+                                    <Button variant="outline" size="sm" asChild>
+                                        <a href={`mailto:${email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`}>
+                                            <Mail className="size-4" /> Otwórz w poczcie
+                                        </a>
+                                    </Button>
+                                    <Button variant="ghost" size="sm" onClick={() => patch({ status: 'contacted' })}>
+                                        Oznacz jako wysłane
+                                    </Button>
+                                </>
+                            )}
+                            {lead.status === 'contacted' && (
+                                <>
+                                    <Button variant="outline" size="sm" onClick={() => patch({ status: 'replied' })}>
+                                        Odpowiedział
+                                    </Button>
+                                    <Button variant="ghost" size="sm" onClick={() => patch({ followup: 'later' })}>
+                                        Przypomnij za 7 dni
+                                    </Button>
+                                </>
+                            )}
+                            {lead.status === 'replied' && (
+                                <Button variant="outline" size="sm" onClick={() => patch({ status: 'won' })}>
+                                    Został klientem
+                                </Button>
+                            )}
+                            {lead.status !== 'lost' && lead.status !== 'won' && (
+                                <Button variant="ghost" size="sm" onClick={() => patch({ status: 'lost' })}>
+                                    Odpuść
+                                </Button>
+                            )}
+                            {(lead.status === 'lost' || lead.status === 'won') && (
+                                <Button variant="ghost" size="sm" onClick={() => patch({ status: 'new' })}>
+                                    Przywróć do nowych
+                                </Button>
+                            )}
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                className="text-muted-foreground ml-auto hover:text-[#b42f2f]"
+                                onClick={() => confirm(`Usunąć lead „${lead.name}”?`) && router.delete(`/leads/${lead.id}`, { preserveScroll: true })}
+                            >
+                                <Trash2 className="size-4" /> Usuń
+                            </Button>
+                        </div>
+                    </div>
+
+                    <textarea
+                        value={notes}
+                        onChange={(e) => setNotes(e.target.value)}
+                        onBlur={() => notes !== (lead.notes ?? '') && patch({ notes: notes || null })}
+                        rows={2}
+                        placeholder="Notatki (np. rozmowa telefoniczna, ustalenia) – zapisują się automatycznie"
+                        className="border-input bg-background w-full rounded-md border px-3 py-2 text-sm"
+                        aria-label="Notatki"
+                    />
+                </div>
+            )}
+        </li>
+    );
+}
+
+export default function LeadsIndex({
+    leads,
+    status,
+    counts,
+    statuses,
+    variants,
+    placesReady,
+    sentToday,
+    dailyLimit,
+    followupsDue,
+}: {
+    leads: Lead[];
+    status: string;
+    counts: Record<string, number>;
+    statuses: Record<string, string>;
+    variants: Record<string, string>;
+    placesReady: boolean;
+    sentToday: number;
+    dailyLimit: number;
+    followupsDue: number;
+}) {
+    const search = useForm({ industry: '', city: '', pages: 1 });
+    const add = useForm({ name: '', website_url: '', email: '', phone: '', industry: '', city: '' });
+    const toAudit = leads.filter((l) => l.status === 'new' && l.website_url && !l.audit).length;
+    const go = (s: string) => router.get('/leads', { status: s }, { preserveScroll: true });
+
+    return (
+        <AppLayout breadcrumbs={[{ title: 'Leady', href: '/leads' }]}>
+            <Head title="Leady – pozyskiwanie klientów" />
+            <div className="flex flex-col gap-4 p-4">
+                <div>
+                    <h1 className="text-xl font-semibold">Leady – pozyskiwanie klientów</h1>
+                    <p className="text-muted-foreground text-sm">
+                        Znajdź firmy z branży i miasta, sprawdź ich strony audytem i napisz z konkretami. Wiadomości wychodzą pojedynczo, po Twoim
+                        zatwierdzeniu · dziś wysłano {sentToday} z {dailyLimit}
+                        {followupsDue > 0 && ` · ${followupsDue} do ponownego kontaktu`}.
+                    </p>
+                </div>
+
+                <div className="grid gap-4 lg:grid-cols-2">
+                    <Section
+                        title="Szukaj firm w Google"
+                        description="Branża + miasto, np. „kancelaria prawna” i „Poznań”. Jedna strona wyników to do 20 firm."
+                    >
+                        {!placesReady && (
+                            <p className="mb-3 rounded-md border border-[#fab219]/50 bg-[#fab219]/10 px-3 py-2 text-sm">
+                                Wyszukiwanie wymaga klucza Google Places API – wpisz go na serwerze w pliku <code>.env</code> jako{' '}
+                                <code>GOOGLE_PLACES_API_KEY</code>. Do tego czasu możesz dodawać firmy ręcznie.
+                            </p>
+                        )}
+                        <form
+                            className="grid gap-3 sm:grid-cols-[1fr_1fr_auto_auto] sm:items-end"
+                            onSubmit={(e) => {
+                                e.preventDefault();
+                                search.post('/leads/search', { preserveScroll: true });
+                            }}
+                        >
+                            <div className="grid gap-1.5">
+                                <Label htmlFor="industry">Branża</Label>
+                                <Input
+                                    id="industry"
+                                    required
+                                    value={search.data.industry}
+                                    onChange={(e) => search.setData('industry', e.target.value)}
+                                    placeholder="np. kancelaria prawna"
+                                />
+                            </div>
+                            <div className="grid gap-1.5">
+                                <Label htmlFor="city">Miasto</Label>
+                                <Input
+                                    id="city"
+                                    required
+                                    value={search.data.city}
+                                    onChange={(e) => search.setData('city', e.target.value)}
+                                    placeholder="np. Poznań"
+                                />
+                            </div>
+                            <div className="grid gap-1.5">
+                                <Label htmlFor="pages">Ile firm</Label>
+                                <NativeSelect id="pages" value={search.data.pages} onChange={(e) => search.setData('pages', Number(e.target.value))}>
+                                    <option value={1}>do 20</option>
+                                    <option value={2}>do 40</option>
+                                    <option value={3}>do 60</option>
+                                </NativeSelect>
+                            </div>
+                            <Button type="submit" disabled={search.processing || !placesReady}>
+                                <Search className="size-4" /> Szukaj
+                            </Button>
+                        </form>
+                        <InputError message={search.errors.industry} className="mt-2" />
+                    </Section>
+
+                    <Section title="Dodaj firmę ręcznie">
+                        <form
+                            className="grid gap-3 sm:grid-cols-3 sm:items-end"
+                            onSubmit={(e) => {
+                                e.preventDefault();
+                                add.post('/leads', { preserveScroll: true, onSuccess: () => add.reset() });
+                            }}
+                        >
+                            <Input
+                                required
+                                value={add.data.name}
+                                onChange={(e) => add.setData('name', e.target.value)}
+                                placeholder="nazwa firmy"
+                                aria-label="Nazwa firmy"
+                            />
+                            <Input
+                                value={add.data.website_url}
+                                onChange={(e) => add.setData('website_url', e.target.value)}
+                                placeholder="strona, np. firma.pl"
+                                aria-label="Strona"
+                            />
+                            <Input
+                                type="email"
+                                value={add.data.email}
+                                onChange={(e) => add.setData('email', e.target.value)}
+                                placeholder="e-mail"
+                                aria-label="E-mail"
+                            />
+                            <Input
+                                value={add.data.industry}
+                                onChange={(e) => add.setData('industry', e.target.value)}
+                                placeholder="branża"
+                                aria-label="Branża"
+                            />
+                            <Input
+                                value={add.data.city}
+                                onChange={(e) => add.setData('city', e.target.value)}
+                                placeholder="miasto"
+                                aria-label="Miasto"
+                            />
+                            <Button type="submit" variant="outline" disabled={add.processing}>
+                                <UserPlus className="size-4" /> Dodaj
+                            </Button>
+                        </form>
+                        <InputError message={add.errors.website_url ?? add.errors.email} className="mt-2" />
+                    </Section>
+                </div>
+
+                <Section
+                    title="Firmy"
+                    description="Na górze firmy, które otworzyły raport, potem te z największą liczbą rzeczy do poprawy."
+                    actions={
+                        toAudit > 0 ? (
+                            <Button variant="outline" size="sm" onClick={() => router.post('/leads/audit-all', {}, { preserveScroll: true })}>
+                                <ScanSearch className="size-4" /> Audytuj strony bez audytu ({toAudit})
+                            </Button>
+                        ) : undefined
+                    }
+                >
+                    <div className="mb-3 flex flex-wrap gap-1.5">
+                        {[...Object.entries(statuses), ['all', 'wszystkie'] as [string, string]].map(([k, label]) => (
+                            <Button key={k} variant={status === k ? 'default' : 'outline'} size="sm" onClick={() => go(k)}>
+                                {label}
+                                {k !== 'all' && counts[k] ? ` (${counts[k]})` : ''}
+                            </Button>
+                        ))}
+                    </div>
+                    {leads.length === 0 ? (
+                        <EmptyState title="Brak firm na tej liście">Wyszukaj firmy w Google albo dodaj pierwszą ręcznie.</EmptyState>
+                    ) : (
+                        <ul className="grid gap-2">
+                            {leads.map((l) => (
+                                <LeadRow key={l.id} lead={l} statuses={statuses} variants={variants} />
+                            ))}
+                        </ul>
+                    )}
+                </Section>
+            </div>
+        </AppLayout>
+    );
+}

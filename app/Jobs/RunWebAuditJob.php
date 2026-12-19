@@ -2,7 +2,9 @@
 
 namespace App\Jobs;
 
+use App\Models\Lead;
 use App\Models\WebAudit;
+use App\Services\Leads\LeadScorer;
 use App\Services\WebAudit\WebAuditor;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -23,12 +25,21 @@ class RunWebAuditJob implements ShouldQueue
     {
         $auditor->run($this->audit);
         $this->continueBatch();
+        $this->refreshLead();
     }
 
     public function failed(\Throwable $e): void
     {
         $this->audit->update(['status' => 'failed', 'error' => mb_substr($e->getMessage(), 0, 500), 'finished_at' => now()]);
         $this->continueBatch();
+        $this->refreshLead();
+    }
+
+    /** Audyt strony potencjalnego klienta: przelicz ocenę leada i powody kontaktu. */
+    private function refreshLead(): void
+    {
+        $lead = Lead::where('web_audit_id', $this->audit->id)->first();
+        $lead && app(LeadScorer::class)->refresh($lead->load('audit'));
     }
 
     /** Audyt z listy zbiorczej: zapisz skrót wyniku przy pozycji i uruchom następną stronę. */

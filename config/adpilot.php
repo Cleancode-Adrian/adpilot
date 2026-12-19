@@ -51,6 +51,13 @@ return [
         'batch_audit_model' => env('ADPILOT_BATCH_AUDIT_AI_MODEL', 'claude-sonnet-5-5'), // audyt zbiorczy: tańszy model; puste = ten sam co wyżej
     ],
 
+    // Pozyskiwanie klientów: wyszukiwanie firm w Google (Places API) i wysyłka pierwszej wiadomości
+    'leads' => [
+        'places_api_key' => env('GOOGLE_PLACES_API_KEY'),
+        'daily_limit' => (int) env('LEADS_DAILY_LIMIT', 20), // ile pierwszych wiadomości dziennie można wysłać z panelu
+        'followup_days' => (int) env('LEADS_FOLLOWUP_DAYS', 5),
+    ],
+
     'pagespeed' => [
         'enabled' => (bool) env('PAGESPEED_ENABLED', true),
         'api_key' => env('PAGESPEED_API_KEY'),

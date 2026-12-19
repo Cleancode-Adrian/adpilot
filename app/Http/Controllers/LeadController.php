@@ -1,0 +1,166 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Jobs\RunWebAuditJob;
+use App\Models\Client;
+use App\Models\Lead;
+use App\Models\WebAudit;
+use App\Services\Leads\LeadMessage;
+use App\Services\Leads\LeadScorer;
+use App\Services\Leads\PlacesSearch;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+use Inertia\Inertia;
+use RuntimeException;
+
+/** Pozyskiwanie klientów: firmy z Google / dodane ręcznie → audyt strony → ocena → pierwsza wiadomość → kontakt. */
+class LeadController extends Controller
+{
+    public function index(Request $request)
+    {
+        $status = $request->input('status', 'new');
+        $leads = Lead::with('audit:id,status,score,token,error')
+            ->when($status !== 'all', fn ($q) => $q->where('status', $status))
+            ->orderByRaw('report_viewed_at is null')->orderByDesc('score')->orderByDesc('id')->limit(300)->get()
+            ->map(fn (Lead $l) => [
+                ...$l->only(['id', 'name', 'industry', 'city', 'address', 'phone', 'email', 'website_url', 'source', 'maps_url', 'rating', 'reviews', 'status',
+                    'score', 'hooks', 'message_subject', 'message_body', 'notes', 'contacted_at', 'followup_at', 'report_viewed_at', 'report_views', 'client_id']),
+                'audit' => $l->audit ? ['id' => $l->audit->id, 'status' => $l->audit->status, 'score' => $l->audit->score,
+                    'url' => $l->audit->status === 'done' ? route('public.web-audit', $l->audit->token) : null] : null,
+            ]);
+
+        return Inertia::render('leads/index', [
+            'leads' => $leads,
+            'status' => $status,
+            'counts' => Lead::selectRaw('status, count(*) as n')->groupBy('status')->pluck('n', 'status'),
+            'statuses' => Lead::STATUSES,
+            'variants' => LeadMessage::VARIANTS,
+            'placesReady' => PlacesSearch::configured(),
+            'sentToday' => $this->sentToday(),
+            'dailyLimit' => (int) config('adpilot.leads.daily_limit'),
+            'followupsDue' => Lead::where('status', 'contacted')->where('followup_at', '<=', now())->count(),
+        ]);
+    }
+
+    /** Wyszukaj firmy w Google po branży i mieście i dodaj nowe do leadów. */
+    public function search(Request $request, PlacesSearch $places)
+    {
+        $data = $request->validate(['industry' => 'required|string|max:120', 'city' => 'required|string|max:120', 'pages' => 'nullable|integer|min:1|max:3']);
+        try {
+            $r = $places->import($data['industry'], $data['city'], (int) ($data['pages'] ?? 1), $request->user()->id);
+        } catch (RuntimeException $e) {
+            throw ValidationException::withMessages(['industry' => $e->getMessage()]);
+        }
+
+        return back()->with('success', "Google: znaleziono {$r['found']}, dodano {$r['added']} nowych".($r['skipped'] ? ", pominięto {$r['skipped']} (już w leadach albo klient)" : '').'.');
+    }
+
+    public function store(Request $request, LeadScorer $scorer)
+    {
+        $data = $request->validate([
+            'name' => 'required|string|max:255', 'website_url' => 'nullable|string|max:500', 'email' => 'nullable|email|max:190',
+            'phone' => 'nullable|string|max:60', 'industry' => 'nullable|string|max:120', 'city' => 'nullable|string|max:120',
+        ]);
+        if (! empty($data['website_url']) && ! ($data['website_url'] = Client::normalizeUrl($data['website_url']))) {
+            throw ValidationException::withMessages(['website_url' => 'Nieprawidłowy adres – wpisz np. firma.pl']);
+        }
+        $scorer->refresh(Lead::create($data + ['source' => 'manual', 'created_by' => $request->user()->id]));
+
+        return back()->with('success', 'Dodano lead.');
+    }
+
+    public function update(Request $request, Lead $lead)
+    {
+        $data = $request->validate([
+            'status' => ['sometimes', Rule::in(array_keys(Lead::STATUSES))],
+            'email' => 'sometimes|nullable|email|max:190', 'phone' => 'sometimes|nullable|string|max:60',
+            'notes' => 'sometimes|nullable|string|max:5000',
+            'message_subject' => 'sometimes|nullable|string|max:255', 'message_body' => 'sometimes|nullable|string|max:10000',
+            'followup' => ['sometimes', Rule::in(['later', 'off'])],
+        ]);
+        if (($data['status'] ?? null) === 'contacted' && ! $lead->contacted_at) {
+            $data += ['contacted_at' => now(), 'followup_at' => now()->addDays((int) config('adpilot.leads.followup_days'))];
+        }
+        if (isset($data['followup'])) {
+            $data['followup_at'] = $data['followup'] === 'later' ? now()->addDays(7) : null;
+            unset($data['followup']);
+        }
+        $lead->update($data);
+
+        return back();
+    }
+
+    /** Audyt strony leada – bez przeglądu AI (bez kosztu kredytów). */
+    public function audit(Request $request, Lead $lead)
+    {
+        abort_unless((bool) $lead->website_url, 422, 'Lead nie ma strony.');
+        $this->queueAudit($lead, $request->user()->id);
+
+        return back()->with('success', 'Audyt uruchomiony – zwykle trwa 1–2 minuty.');
+    }
+
+    /** Audyt wszystkich nowych leadów ze stroną, które jeszcze go nie mają (po kolei, w kolejce). */
+    public function auditAll(Request $request)
+    {
+        $leads = Lead::where('status', 'new')->whereNotNull('website_url')->whereNull('web_audit_id')->limit(40)->get();
+        $leads->each(fn (Lead $l) => $this->queueAudit($l, $request->user()->id));
+
+        return back()->with('success', $leads->count() ? "Uruchomiono audyt {$leads->count()} stron – idą po kolei." : 'Wszystkie nowe leady ze stroną mają już audyt.');
+    }
+
+    /** Nowy szkic wiadomości (nadpisuje obecny). */
+    public function message(Request $request, Lead $lead, LeadMessage $message)
+    {
+        $data = $request->validate(['variant' => ['required', Rule::in(array_keys(LeadMessage::VARIANTS))]]);
+        $draft = $message->draft($lead, $data['variant'], $request->user());
+        $lead->update(['message_subject' => $draft['subject'], 'message_body' => $draft['body']]);
+
+        return back();
+    }
+
+    /** Wysyłka pierwszej wiadomości – pojedynczo, po zatwierdzeniu treści, z dziennym limitem. */
+    public function send(Request $request, Lead $lead)
+    {
+        $limit = (int) config('adpilot.leads.daily_limit');
+        if (! $lead->email || ! $lead->message_body) {
+            throw ValidationException::withMessages(['send' => 'Uzupełnij adres e-mail i treść wiadomości.']);
+        }
+        if ($lead->status !== 'new') {
+            throw ValidationException::withMessages(['send' => 'Do tej firmy wiadomość już poszła.']);
+        }
+        if ($this->sentToday() >= $limit) {
+            throw ValidationException::withMessages(['send' => "Dzienny limit wysyłki ($limit) wykorzystany – reszta jutro."]);
+        }
+        $user = $request->user();
+        Mail::raw($lead->message_body, fn ($m) => $m->to($lead->email)->subject($lead->message_subject ?: 'Strona '.$lead->host())->replyTo($user->email, $user->name));
+        $lead->update(['status' => 'contacted', 'contacted_at' => now(), 'followup_at' => now()->addDays((int) config('adpilot.leads.followup_days'))]);
+
+        return back()->with('success', 'Wysłano do '.$lead->email.'. Przypomnę o kontakcie za '.config('adpilot.leads.followup_days').' dni.');
+    }
+
+    public function destroy(Lead $lead)
+    {
+        $lead->audit?->delete();
+        $lead->delete();
+
+        return back()->with('success', 'Usunięto lead.');
+    }
+
+    private function queueAudit(Lead $lead, int $userId): void
+    {
+        $lead->audit?->delete();
+        $audit = WebAudit::create(['url' => $lead->website_url, 'name' => $lead->name, 'email' => $lead->email, 'token' => Str::random(40), 'created_by' => $userId,
+            'options' => ['ai' => false], 'followup_off' => true]); // przypomnienia o kontakcie prowadzi lead, nie audyt
+        $lead->update(['web_audit_id' => $audit->id, 'score' => null]);
+        RunWebAuditJob::dispatch($audit);
+    }
+
+    private function sentToday(): int
+    {
+        return Lead::where('contacted_at', '>=', now()->startOfDay())->count();
+    }
+}
