@@ -24,6 +24,14 @@ class LeadMessage
         $stop = 'Jeśli nie chce Pan/Pani dostawać ode mnie wiadomości, proszę o krótką odpowiedź – więcej nie napiszę.';
         $audit = $lead->audit && $lead->audit->status === 'done' ? $lead->audit : null;
 
+        if (! $host && $lead->source === 'ceidg') {
+            // brak adresu w CEIDG nie dowodzi, że strony nie ma – wiadomość tego nie twierdzi
+            $body = "Dzień dobry,\n\nszukałem firm z branży „{$lead->industry}”".($lead->city ? " ({$lead->city})" : '')." i nie znalazłem strony internetowej firmy {$lead->name}"
+                ." – w CEIDG nie ma jej adresu. Jeśli strony jeszcze nie ma, klienci szukający w Google trafiają do konkurencji.\n\n"
+                ."Czy mogę przesłać krótką propozycję, jak mogłaby wyglądać Państwa strona i ile to kosztuje? To niezobowiązujące.\n\n{$stop}\n\n{$sign}";
+
+            return ['subject' => $lead->name.' – strona internetowa', 'body' => $body];
+        }
         if (! $host) {
             $body = "Dzień dobry,\n\nszukałem firm z branży „{$lead->industry}”".($lead->city ? " ({$lead->city})" : '')." i zauważyłem, że {$lead->name} nie ma własnej strony internetowej"
                 .($lead->source === 'places' ? ' – w wizytówce Google nie ma adresu strony' : '').". Klienci, którzy szukają w Google, trafiają wtedy do konkurencji.\n\n"

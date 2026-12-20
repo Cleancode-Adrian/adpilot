@@ -21,6 +21,9 @@ export interface LeadAuto {
 
 export interface LeadCampaign {
     id: number;
+    source: 'places' | 'ceidg';
+    pkd: string | null;
+    months: number | null;
     industry: string;
     city: string;
     active: boolean;
@@ -39,6 +42,7 @@ export function LeadAutopilot({
     placesReady,
     techs,
     inboxReady,
+    ceidgReady,
 }: {
     auto: LeadAuto;
     campaigns: LeadCampaign[];
@@ -47,17 +51,18 @@ export function LeadAutopilot({
     placesReady: boolean;
     techs: Record<string, string>;
     inboxReady: boolean;
+    ceidgReady: boolean;
 }) {
     const form = useForm({ enabled: auto.enabled, daily_limit: dailyLimit, variant: auto.variant, min_score: auto.min_score, techs: auto.techs });
     const toggleTech = (key: string) =>
         form.setData('techs', form.data.techs.includes(key) ? form.data.techs.filter((t) => t !== key) : [...form.data.techs, key]);
-    const camp = useForm({ industry: '', city: '' });
+    const camp = useForm({ source: 'places', industry: '', city: '', pkd: '', months: '' });
     const save = (enabled: boolean) => {
         form.transform((d) => ({ ...d, enabled }));
         form.post('/leads/auto', { preserveScroll: true, onSuccess: () => form.setData('enabled', enabled) });
     };
     const blockers = [
-        !placesReady && 'brak klucza Google Places API – automat nie dobierze nowych firm',
+        !placesReady && !ceidgReady && 'brak klucza Google Places API i tokenu CEIDG – automat nie dobierze nowych firm (zostaje import listy)',
         !auto.dedicated_mail && 'skrzynka nadawcy nie jest ustawiona na serwerze (LEADS_MAIL_… w pliku .env) – wiadomości wyjdą z poczty panelu',
         !inboxReady && 'odczyt skrzynki nie jest ustawiony (LEADS_IMAP_HOST w pliku .env) – odpowiedzi i rezygnacje oznaczasz ręcznie',
         campaigns.length === 0 && 'dodaj przynajmniej jedną branżę i miasto',
@@ -149,6 +154,10 @@ export function LeadAutopilot({
                                 <li key={c.id} className="flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm">
                                     <span className="min-w-0 flex-1">
                                         <span className="font-medium">{c.industry}</span> · {c.city}
+                                        <span className="text-muted-foreground">
+                                            {' '}
+                                            · {c.source === 'ceidg' ? `CEIDG, PKD ${c.pkd}${c.months ? `, nowe z ${c.months} mies.` : ''}` : 'Google'}
+                                        </span>
                                         <span className="text-muted-foreground block text-xs">
                                             {c.last_error
                                                 ? `błąd: ${c.last_error}`
@@ -170,12 +179,16 @@ export function LeadAutopilot({
                         </ul>
                     )}
                     <form
-                        className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]"
+                        className="grid gap-2 sm:grid-cols-[auto_1fr_1fr_auto]"
                         onSubmit={(e) => {
                             e.preventDefault();
                             camp.post('/leads/campaigns', { preserveScroll: true, onSuccess: () => camp.reset() });
                         }}
                     >
+                        <NativeSelect value={camp.data.source} onChange={(e) => camp.setData('source', e.target.value)} aria-label="Źródło firm">
+                            <option value="places">Google</option>
+                            <option value="ceidg">CEIDG</option>
+                        </NativeSelect>
                         <Input
                             required
                             value={camp.data.industry}
@@ -193,7 +206,31 @@ export function LeadAutopilot({
                         <Button type="submit" variant="outline" disabled={camp.processing}>
                             Dodaj
                         </Button>
+                        {camp.data.source === 'ceidg' && (
+                            <>
+                                <Input
+                                    required
+                                    className="sm:col-span-2"
+                                    value={camp.data.pkd}
+                                    onChange={(e) => camp.setData('pkd', e.target.value)}
+                                    placeholder="kod PKD, np. 43.32.Z"
+                                    aria-label="Kod PKD dla automatu"
+                                />
+                                <NativeSelect
+                                    className="sm:col-span-2"
+                                    value={camp.data.months}
+                                    onChange={(e) => camp.setData('months', e.target.value)}
+                                    aria-label="Wiek firm dla automatu"
+                                >
+                                    <option value="">wszystkie aktywne firmy</option>
+                                    <option value="3">założone w ostatnich 3 miesiącach</option>
+                                    <option value="6">założone w ostatnich 6 miesiącach</option>
+                                    <option value="12">założone w ostatnim roku</option>
+                                </NativeSelect>
+                            </>
+                        )}
                     </form>
+                    <InputError message={camp.errors.pkd ?? camp.errors.industry} />
                 </div>
             </div>
         </Section>

@@ -18,7 +18,11 @@ class LeadScorer
 
         if (! $lead->website_url) {
             $score = 85;
-            $hooks[] = 'Firma nie ma własnej strony internetowej'.($lead->source === 'places' ? ' (w wizytówce Google brak adresu strony)' : '');
+            $hooks[] = 'Firma nie ma własnej strony internetowej'.match ($lead->source) {
+                'places' => ' (w wizytówce Google brak adresu strony)',
+                'ceidg' => ' (w CEIDG nie podano adresu strony)',
+                default => '',
+            };
         } elseif ($audit && $audit->status === 'done') {
             $counts = $audit->report['counts'] ?? ['pilne' => 0, 'srednie' => 0];
             $score = (int) min(100, max(0, 100 - (int) $audit->score) + 8 * (int) ($counts['pilne'] ?? 0) + 2 * (int) ($counts['srednie'] ?? 0));

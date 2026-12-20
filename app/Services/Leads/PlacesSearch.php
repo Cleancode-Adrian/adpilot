@@ -69,6 +69,14 @@ class PlacesSearch
         return ['found' => $found, 'added' => $added, 'skipped' => $found - $added];
     }
 
+    /** Czy adres to własna strona firmy, a nie profil w mediach społecznościowych albo katalogu. */
+    public static function ownSite(?string $url): bool
+    {
+        $host = self::host(preg_match('#^https?://#i', (string) $url) ? $url : 'https://'.$url);
+
+        return $host !== null && ! preg_match(self::NOT_OWN_SITE, $host);
+    }
+
     public static function host(?string $url): ?string
     {
         $host = strtolower((string) parse_url((string) $url, PHP_URL_HOST));

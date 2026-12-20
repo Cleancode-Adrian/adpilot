@@ -24,7 +24,7 @@ class LeadAutopilot
 
     public const RESEARCH_AFTER_DAYS = 30; // tę samą branżę i miasto Google zwraca podobnie – ponowne szukanie po miesiącu
 
-    public function __construct(private PlacesSearch $places, private LeadMessage $message, private LeadMailer $mailer) {}
+    public function __construct(private PlacesSearch $places, private CeidgSearch $ceidg, private LeadMessage $message, private LeadMailer $mailer) {}
 
     public static function enabled(): bool
     {
@@ -48,13 +48,16 @@ class LeadAutopilot
 
         // 1. Zapas firm: gotowe do wysyłki + czekające na audyt. Gdy mały – dobierz z Google.
         $stock = $this->ready($minScore)->count() + Lead::where('status', 'new')->whereNotNull('website_url')->whereNull('score')->count();
-        if ($stock < $limit * 2 && PlacesSearch::configured()) {
-            $campaign = LeadCampaign::where('active', true)
+        $sources = array_keys(array_filter(['places' => PlacesSearch::configured(), 'ceidg' => CeidgSearch::configured()]));
+        if ($stock < $limit * 2 && $sources) {
+            $campaign = LeadCampaign::where('active', true)->whereIn('source', $sources)
                 ->where(fn ($q) => $q->whereNull('last_run_at')->orWhere('last_run_at', '<', $now->subDays(self::RESEARCH_AFTER_DAYS)))
                 ->orderByRaw('last_run_at is not null')->orderBy('last_run_at')->orderBy('id')->first();
             if ($campaign) {
                 try {
-                    $r = $this->places->import($campaign->industry, $campaign->city, 3);
+                    $r = $campaign->source === 'ceidg'
+                        ? $this->ceidg->import((string) $campaign->pkd, $campaign->city, $campaign->months, $campaign->industry)
+                        : $this->places->import($campaign->industry, $campaign->city, 3);
                     $campaign->update(['last_run_at' => $now, 'found' => $r['found'], 'added' => $campaign->added + $r['added'], 'last_error' => null]);
                     $out['imported'] = $r['added'];
                 } catch (Throwable $e) {

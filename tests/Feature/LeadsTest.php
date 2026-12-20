@@ -330,4 +330,81 @@ class LeadsTest extends TestCase
         $this->assertSame(5, Lead::count());
         $this->post('/leads/import', ['file' => \Illuminate\Http\UploadedFile::fake()->create('firmy.xlsx', 10)])->assertSessionHasErrors('file');
     }
+
+    public function test_ceidg_search_and_autopilot_source(): void
+    {
+        config(['adpilot.leads.ceidg_token' => null, 'adpilot.leads.places_api_key' => null]);
+        $this->actingAs(User::factory()->create());
+        $this->post('/leads/ceidg', ['pkd' => '43.32.Z', 'city' => 'Gniezno'])->assertSessionHasErrors('pkd'); // brak tokenu
+        config(['adpilot.leads.ceidg_token' => 'jwt-test']);
+        $this->post('/leads/ceidg', ['pkd' => 'stolarz', 'city' => 'Gniezno'])->assertSessionHasErrors('pkd'); // to nie kod PKD
+        Client::create(['name' => 'Obecny klient', 'website_url' => 'https://klient.example', 'currency' => 'PLN']);
+
+        $lists = [];
+        $firm = fn (string $id, string $name) => ['id' => $id, 'nazwa' => $name, 'adresDzialalnosci' => ['ulica' => 'ul. Długa', 'budynek' => '1', 'miasto' => 'Gniezno', 'kod' => '62-200'],
+            'wlasciciel' => ['imie' => 'Jan', 'nazwisko' => 'Testowy', 'nip' => '1112223344'], 'dataRozpoczecia' => '2026-11-02', 'status' => 'AKTYWNY'];
+        $details = [
+            'A1' => ['email' => 'Biuro@Stolarz-A.example', 'www' => 'www.stolarz-a.example', 'telefon' => '600100200', 'pkdGlowny' => ['kod' => '4332Z', 'nazwa' => 'Zakładanie stolarki budowlanej']],
+            'B2' => ['pkdGlowny' => ['kod' => '4332Z', 'nazwa' => 'Zakładanie stolarki budowlanej']],
+            'C3' => ['www' => 'https://www.facebook.com/stolarzc', 'email' => 'c@poczta.example'],
+            'D4' => ['www' => 'klient.example'],
+        ];
+        Http::fake(function (Request $r) use (&$lists, $firm, $details) {
+            if (! str_starts_with($r->url(), 'https://dane.biznes.gov.pl/api/ceidg/v3/')) {
+                return Http::response('', 404);
+            }
+            $this->assertSame('Bearer jwt-test', $r->header('Authorization')[0]);
+            if (str_contains($r->url(), '/firmy?')) {
+                $lists[] = urldecode((string) parse_url($r->url(), PHP_URL_QUERY));
+
+                return str_contains($r->url(), 'Pusto') ? Http::response('', 204)
+                    : Http::response(['firmy' => [$firm('A1', 'Stolarz A'), $firm('B2', 'Stolarz B'), $firm('C3', 'Stolarz C'), $firm('D4', 'Stolarz D')], 'count' => 120]);
+            }
+            $id = basename((string) parse_url($r->url(), PHP_URL_PATH));
+
+            return Http::response(['firma' => [$firm($id, 'Stolarz '.$id[0]) + $details[$id]]]);
+        });
+
+        $this->travelTo(\Carbon\CarbonImmutable::parse('2027-01-11 10:20:00'));
+        $this->post('/leads/ceidg', ['pkd' => '43.32.Z, 4339z', 'city' => 'Gniezno', 'months' => 6, 'industry' => 'stolarz'])->assertSessionHasNoErrors()
+            ->assertSessionHas('success', 'CEIDG: pasujących firm 120, sprawdzono 4, dodano 3 nowych, pominięto 1 (już w leadach albo klient). Zawęź wyszukiwanie (np. tylko nowe firmy), żeby dotrzeć do reszty.');
+        $this->assertSame('miasto=Gniezno&status=AKTYWNY&limit=50&page=0&pkd=4332Z&pkd=4339Z&dataod=2026-07-11&datado=2027-01-11', $lists[0]);
+
+        $a = Lead::where('name', 'Stolarz A')->first();
+        $this->assertSame(['https://www.stolarz-a.example', 'biuro@stolarz-a.example', '600100200', 'stolarz', 'Gniezno', 'ceidg', 'ul. Długa 1, 62-200 Gniezno'],
+            [rtrim($a->website_url, '/'), $a->email, $a->phone, $a->industry, $a->city, $a->source, $a->address]);
+        $this->assertStringContainsString('działalność od 2026-11-02 · PKD główny 4332Z', $a->notes);
+        $b = Lead::where('name', 'Stolarz B')->first();
+        $this->assertSame([null, 'none'], [$b->website_url, $b->tech]);
+        $this->assertStringContainsString('w CEIDG nie podano adresu strony', $b->hooks[0]);
+        $c = Lead::where('name', 'Stolarz C')->first();
+        $this->assertSame([null, 'c@poczta.example'], [$c->website_url, $c->email], 'profil na Facebooku to nie strona');
+        $this->assertNull(Lead::where('name', 'Stolarz D')->first(), 'obecny klient');
+
+        // wiadomość nie twierdzi, że firma nie ma strony – tylko że nie ma jej w CEIDG
+        $this->post("/leads/{$c->id}/message", ['variant' => 'ask']);
+        $this->assertStringContainsString('nie znalazłem strony internetowej firmy Stolarz C', $c->refresh()->message_body);
+
+        // ponowne wyszukiwanie nie dubluje i nie pobiera znów wpisów szczegółowych znanych firm
+        Http::assertSentCount(5);
+        $this->post('/leads/ceidg', ['pkd' => '4332Z', 'city' => 'Gniezno'])->assertSessionHasNoErrors();
+        $this->assertSame(3, Lead::count());
+        Http::assertSentCount(7); // lista + wpis jedynej nieznanej firmy (obecny klient)
+        $this->post('/leads/ceidg', ['pkd' => '4332Z', 'city' => 'Pusto'])->assertSessionHasNoErrors(); // 204 = brak wyników
+
+        // automat: źródło CEIDG działa bez klucza Google
+        Lead::query()->delete();
+        Mail::fake();
+        $this->post('/leads/campaigns', ['source' => 'ceidg', 'industry' => 'stolarz', 'city' => 'Gniezno'])->assertSessionHasErrors('pkd');
+        $this->post('/leads/campaigns', ['source' => 'ceidg', 'industry' => 'stolarz', 'city' => 'Gniezno', 'pkd' => '43.32.Z', 'months' => 12])->assertSessionHasNoErrors();
+        $this->post('/leads/campaigns', ['industry' => 'stolarz', 'city' => 'Gniezno'])->assertSessionHasNoErrors(); // Google – pominięta, brak klucza
+        $this->post('/leads/auto', ['enabled' => true, 'daily_limit' => 6, 'variant' => 'ask', 'min_score' => 0])->assertSessionHasNoErrors();
+        $r = app(\App\Services\Leads\LeadAutopilot::class)->run(\Carbon\CarbonImmutable::parse('2027-01-11 10:20:00'));
+        $this->assertSame(3, $r['imported']);
+        $this->assertSame(1, $r['sent'], 'firma bez strony z adresem e-mail jest gotowa od razu');
+        $camp = \App\Models\LeadCampaign::where('source', 'ceidg')->first();
+        $this->assertSame(['4332Z', 12, 4], [$camp->pkd, $camp->months, $camp->found]);
+        $this->assertNull(\App\Models\LeadCampaign::where('source', 'places')->first()->last_run_at);
+        $this->get('/leads')->assertOk()->assertInertia(fn (Assert $p) => $p->where('ceidgReady', true)->where('placesReady', false)->has('campaigns', 2));
+    }
 }

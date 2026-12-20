@@ -334,6 +334,7 @@ export default function LeadsIndex({
     statuses,
     variants,
     placesReady,
+    ceidgReady,
     sentToday,
     dailyLimit,
     followupsDue,
@@ -350,6 +351,7 @@ export default function LeadsIndex({
     statuses: Record<string, string>;
     variants: Record<string, string>;
     placesReady: boolean;
+    ceidgReady: boolean;
     sentToday: number;
     dailyLimit: number;
     followupsDue: number;
@@ -362,6 +364,7 @@ export default function LeadsIndex({
 }) {
     const search = useForm({ industry: '', city: '', pages: 1 });
     const add = useForm({ name: '', website_url: '', email: '', phone: '', industry: '', city: '' });
+    const ceidg = useForm({ pkd: '', city: '', months: '', industry: '' });
     const imp = useForm<{ list: string; file: File | null; industry: string; city: string }>({ list: '', file: null, industry: '', city: '' });
     const [fileKey, setFileKey] = useState(0);
     const toAudit = leads.filter((l) => l.status === 'new' && l.website_url && !l.audit).length;
@@ -388,6 +391,7 @@ export default function LeadsIndex({
                     placesReady={placesReady}
                     techs={techs}
                     inboxReady={inboxReady}
+                    ceidgReady={ceidgReady}
                 />
 
                 <div className="grid gap-4 lg:grid-cols-2">
@@ -490,6 +494,62 @@ export default function LeadsIndex({
                         <InputError message={add.errors.website_url ?? add.errors.email} className="mt-2" />
                     </Section>
                 </div>
+
+                <Section
+                    title="Szukaj firm w CEIDG"
+                    description="Jednoosobowe działalności po kodzie PKD i mieście – także tylko nowo założone. Jedno wyszukiwanie sprawdza do 50 firm; e-mail, telefon i stronę system bierze z wpisu, jeśli firma je podała."
+                >
+                    {!ceidgReady && (
+                        <p className="mb-3 rounded-md border border-[#fab219]/50 bg-[#fab219]/10 px-3 py-2 text-sm">
+                            Wyszukiwanie wymaga bezpłatnego tokenu Hurtowni danych CEIDG (dane.biznes.gov.pl) – wpisz go na serwerze w pliku{' '}
+                            <code>.env</code> jako <code>CEIDG_API_TOKEN</code>.
+                        </p>
+                    )}
+                    <form
+                        className="grid gap-3 sm:grid-cols-[1fr_1fr_1fr_1fr_auto] sm:items-end"
+                        onSubmit={(e) => {
+                            e.preventDefault();
+                            ceidg.post('/leads/ceidg', { preserveScroll: true });
+                        }}
+                    >
+                        <div className="grid gap-1.5">
+                            <Label htmlFor="ceidg_pkd">Kod PKD</Label>
+                            <Input
+                                id="ceidg_pkd"
+                                required
+                                value={ceidg.data.pkd}
+                                onChange={(e) => ceidg.setData('pkd', e.target.value)}
+                                placeholder="np. 43.32.Z, 43.39.Z"
+                            />
+                        </div>
+                        <div className="grid gap-1.5">
+                            <Label htmlFor="ceidg_city">Miasto</Label>
+                            <Input id="ceidg_city" required value={ceidg.data.city} onChange={(e) => ceidg.setData('city', e.target.value)} />
+                        </div>
+                        <div className="grid gap-1.5">
+                            <Label htmlFor="ceidg_months">Firmy</Label>
+                            <NativeSelect id="ceidg_months" value={ceidg.data.months} onChange={(e) => ceidg.setData('months', e.target.value)}>
+                                <option value="">wszystkie aktywne</option>
+                                <option value="3">założone w ostatnich 3 mies.</option>
+                                <option value="6">założone w ostatnich 6 mies.</option>
+                                <option value="12">założone w ostatnim roku</option>
+                            </NativeSelect>
+                        </div>
+                        <div className="grid gap-1.5">
+                            <Label htmlFor="ceidg_industry">Branża (opis)</Label>
+                            <Input
+                                id="ceidg_industry"
+                                value={ceidg.data.industry}
+                                onChange={(e) => ceidg.setData('industry', e.target.value)}
+                                placeholder="np. stolarz"
+                            />
+                        </div>
+                        <Button type="submit" disabled={ceidg.processing || !ceidgReady}>
+                            <Search className="size-4" /> Szukaj
+                        </Button>
+                    </form>
+                    <InputError message={ceidg.errors.pkd} className="mt-2" />
+                </Section>
 
                 <Section
                     title="Import listy firm"

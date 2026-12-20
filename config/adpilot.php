@@ -54,6 +54,7 @@ return [
     // Pozyskiwanie klientów: wyszukiwanie firm w Google (Places API) i wysyłka pierwszej wiadomości
     'leads' => [
         'places_api_key' => env('GOOGLE_PLACES_API_KEY'),
+        'ceidg_token' => env('CEIDG_API_TOKEN'), // bezpłatny token Hurtowni danych CEIDG (dane.biznes.gov.pl)
         'daily_limit' => (int) env('LEADS_DAILY_LIMIT', 20), // ile pierwszych wiadomości dziennie można wysłać z panelu
         'followup_days' => (int) env('LEADS_FOLLOWUP_DAYS', 5),
         'from_address' => env('LEADS_MAIL_FROM'),   // nadawca wiadomości do firm, np. biuro@twojadomena.pl (skrzynka: LEADS_MAIL_* poniżej w .env)

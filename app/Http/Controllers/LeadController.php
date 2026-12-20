@@ -8,6 +8,7 @@ use App\Models\Lead;
 use App\Models\LeadCampaign;
 use App\Models\Setting;
 use App\Models\WebAudit;
+use App\Services\Leads\CeidgSearch;
 use App\Services\Leads\LeadAutopilot;
 use App\Services\Leads\LeadInbox;
 use App\Services\Leads\LeadListImporter;
@@ -53,6 +54,7 @@ class LeadController extends Controller
             'statuses' => Lead::STATUSES,
             'variants' => LeadMessage::VARIANTS,
             'placesReady' => PlacesSearch::configured(),
+            'ceidgReady' => CeidgSearch::configured(),
             'sentToday' => LeadMailer::sentToday(),
             'dailyLimit' => LeadMailer::dailyLimit(),
             'auto' => [
@@ -67,7 +69,7 @@ class LeadController extends Controller
                     ->when(LeadAutopilot::techs(), fn ($q, $t) => $q->whereIn('tech', $t))->count(),
                 'no_email' => Lead::where('status', 'new')->whereNull('email')->whereNotNull('score')->count(),
             ],
-            'campaigns' => LeadCampaign::orderBy('id')->get(['id', 'industry', 'city', 'active', 'last_run_at', 'found', 'added', 'last_error']),
+            'campaigns' => LeadCampaign::orderBy('id')->get(['id', 'source', 'pkd', 'months', 'industry', 'city', 'active', 'last_run_at', 'found', 'added', 'last_error']),
             'followupsDue' => Lead::where('status', 'contacted')->where('followup_at', '<=', now())->count(),
         ]);
     }
@@ -83,6 +85,24 @@ class LeadController extends Controller
         }
 
         return back()->with('success', "Google: znaleziono {$r['found']}, dodano {$r['added']} nowych".($r['skipped'] ? ", pominięto {$r['skipped']} (już w leadach albo klient)" : '').'.');
+    }
+
+    /** Wyszukaj firmy w CEIDG po kodzie PKD i mieście (opcjonalnie tylko nowo założone) i dodaj nowe do leadów. */
+    public function ceidg(Request $request, CeidgSearch $ceidg)
+    {
+        $data = $request->validate([
+            'pkd' => 'required|string|max:120', 'city' => 'required|string|max:120',
+            'months' => 'nullable|integer|min:1|max:60', 'industry' => 'nullable|string|max:120',
+        ]);
+        try {
+            $r = $ceidg->import($data['pkd'], $data['city'], $data['months'] ?? null, $data['industry'] ?? null, $request->user()->id);
+        } catch (RuntimeException $e) {
+            throw ValidationException::withMessages(['pkd' => $e->getMessage()]);
+        }
+
+        return back()->with('success', "CEIDG: pasujących firm {$r['total']}, sprawdzono {$r['found']}, dodano {$r['added']} nowych"
+            .($r['skipped'] ? ", pominięto {$r['skipped']} (już w leadach albo klient)" : '')
+            .($r['total'] > $r['found'] ? '. Zawęź wyszukiwanie (np. tylko nowe firmy), żeby dotrzeć do reszty' : '').'.');
     }
 
     public function store(Request $request, LeadScorer $scorer)
@@ -211,8 +231,16 @@ class LeadController extends Controller
 
     public function storeCampaign(Request $request)
     {
-        $data = $request->validate(['industry' => 'required|string|max:120', 'city' => 'required|string|max:120']);
-        LeadCampaign::firstOrCreate(['industry' => trim($data['industry']), 'city' => trim($data['city'])]);
+        $data = $request->validate([
+            'source' => ['nullable', Rule::in(['places', 'ceidg'])], 'industry' => 'required|string|max:120', 'city' => 'required|string|max:120',
+            'pkd' => 'nullable|required_if:source,ceidg|string|max:120', 'months' => 'nullable|integer|min:1|max:60',
+        ]);
+        $ceidg = ($data['source'] ?? 'places') === 'ceidg';
+        if ($ceidg && ! CeidgSearch::pkdCodes((string) $data['pkd'])) {
+            throw ValidationException::withMessages(['pkd' => 'Podaj kod PKD, np. 43.32.Z (kilka kodów oddziel przecinkami).']);
+        }
+        LeadCampaign::firstOrCreate(['source' => $ceidg ? 'ceidg' : 'places', 'industry' => trim($data['industry']), 'city' => trim($data['city'])],
+            $ceidg ? ['pkd' => implode(',', CeidgSearch::pkdCodes((string) $data['pkd'])), 'months' => $data['months'] ?? null] : []);
 
         return back();
     }
