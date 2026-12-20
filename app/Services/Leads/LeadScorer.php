@@ -46,9 +46,13 @@ class LeadScorer
         }
 
         $done = $audit && in_array($audit->status, ['done', 'failed'], true);
+        $platform = $audit && $audit->status === 'done' ? ($audit->areas['tracking']['platform'] ?? null) : null;
         $lead->update(['score' => $lead->website_url && ! $done ? null : min(100, $score), 'hooks' => $hooks,
+            // technologia strony – do segmentów i treści wiadomości (znana dopiero po udanym audycie)
+            'platform' => $platform,
+            'tech' => ! $lead->website_url ? 'none' : ($audit && $audit->status === 'done' ? LeadTech::group($platform) : null),
             // adres e-mail i telefon ze strony – tylko gdy nie ma własnych
-            'email' => $lead->email ?: ($audit->report['contact']['emails'][0] ?? null),
+            'email' => $lead->email ?: (array_values(array_filter($audit->report['contact']['emails'] ?? [], fn ($e) => LeadMailer::validAddress($e)))[0] ?? null),
             'phone' => $lead->phone ?: ($audit->report['contact']['phones'][0] ?? null)]);
 
         return $lead;

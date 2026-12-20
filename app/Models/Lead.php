@@ -12,9 +12,9 @@ class Lead extends Model
 
     protected $fillable = ['name', 'industry', 'city', 'address', 'phone', 'email', 'website_url', 'source', 'place_id', 'maps_url', 'rating', 'reviews',
         'status', 'score', 'hooks', 'web_audit_id', 'client_id', 'message_subject', 'message_body', 'notes', 'contacted_at', 'followup_at',
-        'report_viewed_at', 'report_views', 'created_by'];
+        'report_viewed_at', 'report_views', 'created_by', 'sent_auto', 'tech', 'platform', 'replied_at', 'reply_excerpt', 'opted_out'];
 
-    protected $casts = ['hooks' => 'array', 'rating' => 'float', 'reviews' => 'integer', 'score' => 'integer', 'report_views' => 'integer',
+    protected $casts = ['hooks' => 'array', 'rating' => 'float', 'reviews' => 'integer', 'score' => 'integer', 'report_views' => 'integer', 'sent_auto' => 'boolean', 'opted_out' => 'boolean', 'replied_at' => 'datetime',
         'contacted_at' => 'datetime', 'followup_at' => 'datetime', 'report_viewed_at' => 'datetime'];
 
     public function audit(): BelongsTo

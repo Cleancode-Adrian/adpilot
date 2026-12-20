@@ -33,13 +33,14 @@ class LeadMessage
         }
 
         $list = implode("\n", array_map(fn ($h) => '– '.$h, array_slice($hooks, 0, 3)));
+        $pitch = ($p = LeadTech::pitch($lead->tech)) ? $p."\n\n" : '';
         if ($variant === 'report' && $audit) {
             $body = "Dzień dobry,\n\nprzygotowałem bezpłatny przegląd strony {$host}. Najważniejsze rzeczy do poprawy:\n{$list}\n\n"
                 .'Pełny raport z opisem, co i jak poprawić: '.route('public.web-audit', $audit->token)."\n\n"
-                ."Jeśli będą Państwo chcieli, chętnie omówię go w 15 minut przez telefon.\n\n{$stop}\n\n{$sign}";
+                .$pitch."Jeśli będą Państwo chcieli, chętnie omówię go w 15 minut przez telefon.\n\n{$stop}\n\n{$sign}";
         } else {
             $body = "Dzień dobry,\n\nprzeglądałem stronę {$host}".($hooks ? " i zauważyłem kilka rzeczy, które warto poprawić, m.in.:\n".$list."\n\n" : ".\n\n")
-                ."Przygotowałem bezpłatny raport z opisem, co i jak poprawić. Czy mogę go Państwu przesłać?\n\n{$stop}\n\n{$sign}";
+                .$pitch."Przygotowałem bezpłatny raport z opisem, co i jak poprawić. Czy mogę go Państwu przesłać?\n\n{$stop}\n\n{$sign}";
         }
 
         return ['subject' => 'Strona '.$host.' – kilka rzeczy do poprawy', 'body' => $body];

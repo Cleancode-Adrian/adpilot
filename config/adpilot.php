@@ -56,6 +56,16 @@ return [
         'places_api_key' => env('GOOGLE_PLACES_API_KEY'),
         'daily_limit' => (int) env('LEADS_DAILY_LIMIT', 20), // ile pierwszych wiadomości dziennie można wysłać z panelu
         'followup_days' => (int) env('LEADS_FOLLOWUP_DAYS', 5),
+        'from_address' => env('LEADS_MAIL_FROM'),   // nadawca wiadomości do firm, np. biuro@twojadomena.pl (skrzynka: LEADS_MAIL_* poniżej w .env)
+        'from_name' => env('LEADS_MAIL_FROM_NAME'), // puste = nazwa agencji z ustawień
+        // Odczyt skrzynki nadawcy (IMAP): odpowiedzi firm, rezygnacje i zwrotki trafiają do leadów. Login i hasło domyślnie jak do wysyłki.
+        'imap' => [
+            'host' => env('LEADS_IMAP_HOST'),
+            'port' => (int) env('LEADS_IMAP_PORT', 993),
+            'encryption' => env('LEADS_IMAP_ENCRYPTION', 'ssl'),
+            'username' => env('LEADS_IMAP_USERNAME', env('LEADS_MAIL_USERNAME')),
+            'password' => env('LEADS_IMAP_PASSWORD', env('LEADS_MAIL_PASSWORD')),
+        ],
     ],
 
     'pagespeed' => [

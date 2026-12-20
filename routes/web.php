@@ -57,7 +57,7 @@ Route::middleware(['auth'])->group(function () {
     Route::post('care/tasks/{task}/timer/start', [WorkController::class, 'timerStart'])->name('timer.start');
     Route::post('care/tasks/{task}/timer/stop', [WorkController::class, 'timerStop'])->name('timer.stop');
     Route::get('requests', [WorkController::class, 'requests'])->name('requests');
-    Route::post('followups/{type}/{id}', [WorkController::class, 'followup'])->whereIn('type', ['quote', 'audit'])->whereNumber('id')->name('followups.handle');
+    Route::post('followups/{type}/{id}', [WorkController::class, 'followup'])->whereIn('type', ['quote', 'audit', 'lead'])->whereNumber('id')->name('followups.handle');
 
     // SEO: Google Search Console
     Route::get('clients/{client}/seo', [SeoController::class, 'index'])->name('clients.seo');
@@ -150,9 +150,13 @@ Route::middleware(['auth'])->group(function () {
     Route::post('leads', [LeadController::class, 'store'])->name('leads.store');
     Route::post('leads/search', [LeadController::class, 'search'])->middleware('throttle:10,1')->name('leads.search');
     Route::post('leads/audit-all', [LeadController::class, 'auditAll'])->middleware('throttle:6,1')->name('leads.audit-all');
+    Route::post('leads/auto', [LeadController::class, 'auto'])->name('leads.auto');
+    Route::post('leads/campaigns', [LeadController::class, 'storeCampaign'])->name('leads.campaigns.store');
+    Route::delete('leads/campaigns/{campaign}', [LeadController::class, 'destroyCampaign'])->name('leads.campaigns.destroy');
     Route::patch('leads/{lead}', [LeadController::class, 'update'])->name('leads.update');
     Route::post('leads/{lead}/audit', [LeadController::class, 'audit'])->middleware('throttle:30,1')->name('leads.audit');
     Route::post('leads/{lead}/message', [LeadController::class, 'message'])->name('leads.message');
+    Route::post('leads/{lead}/convert', [LeadController::class, 'convert'])->name('leads.convert');
     Route::post('leads/{lead}/send', [LeadController::class, 'send'])->middleware('throttle:30,1')->name('leads.send');
     Route::delete('leads/{lead}', [LeadController::class, 'destroy'])->name('leads.destroy');
 

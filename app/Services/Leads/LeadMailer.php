@@ -1,0 +1,53 @@
+<?php
+
+namespace App\Services\Leads;
+
+use App\Models\Lead;
+use App\Models\Setting;
+use Illuminate\Support\Facades\Mail;
+
+/**
+ * Wysyłka pierwszej wiadomości do firmy – z osobnej skrzynki sprzedażowej (LEADS_MAIL_* w .env),
+ * a gdy jej nie ma, z poczty panelu. Pilnuje dziennego limitu wspólnego dla wysyłki ręcznej i automatu.
+ */
+class LeadMailer
+{
+    /** Adresy, które nie są skrzynką firmy (śmieci z kodu strony, adresy techniczne). */
+    private const JUNK = '/(\.(png|jpe?g|gif|webp|svg)$|sentry|wixpress|example\.|noreply|no-reply|donotreply|@2x|u003e)/i';
+
+    public static function dedicated(): bool
+    {
+        return (string) config('mail.mailers.leads.host') !== '' && (string) config('mail.mailers.leads.username') !== '';
+    }
+
+    public static function from(): ?string
+    {
+        return config('adpilot.leads.from_address') ?: (self::dedicated() ? config('mail.mailers.leads.username') : config('mail.from.address'));
+    }
+
+    public static function dailyLimit(): int
+    {
+        return max(0, (int) Setting::get('leads_daily_limit', config('adpilot.leads.daily_limit')));
+    }
+
+    public static function sentToday(): int
+    {
+        return Lead::where('contacted_at', '>=', now()->startOfDay())->count();
+    }
+
+    public static function validAddress(?string $email): bool
+    {
+        return (bool) filter_var((string) $email, FILTER_VALIDATE_EMAIL) && ! preg_match(self::JUNK, (string) $email);
+    }
+
+    public function send(Lead $lead, bool $auto = false): void
+    {
+        $from = self::from();
+        $name = config('adpilot.leads.from_name') ?: Setting::brand()['name'];
+        Mail::mailer(self::dedicated() ? 'leads' : config('mail.default'))
+            ->raw((string) $lead->message_body, fn ($m) => $m->to($lead->email)->from($from, $name)->replyTo($from, $name)
+                ->subject($lead->message_subject ?: 'Strona '.$lead->host()));
+        $lead->update(['status' => 'contacted', 'contacted_at' => now(), 'sent_auto' => $auto,
+            'followup_at' => now()->addDays((int) config('adpilot.leads.followup_days'))]);
+    }
+}

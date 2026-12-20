@@ -118,4 +118,182 @@ class LeadsTest extends TestCase
         $this->patch("/leads/{$lead->id}", ['status' => 'contacted'])->assertSessionHasNoErrors();
         $this->assertNotNull($lead->refresh()->contacted_at);
     }
+    public function test_autopilot_imports_audits_and_sends_within_daily_limit(): void
+    {
+        config(['adpilot.leads.places_api_key' => 'test-key', 'adpilot.pagespeed.enabled' => false, 'adpilot.browser_check.enabled' => false,
+            'adpilot.leads.from_address' => 'biuro@agencja.example', 'mail.mailers.leads.host' => 'smtp.agencja.example', 'mail.mailers.leads.username' => 'biuro@agencja.example']);
+        $page = fn (string $mail) => '<!doctype html><html lang="pl"><head><title>Gabinet</title></head><body><main><h1>Gabinet</h1><h1>Drugi</h1>'
+            .'<p>'.str_repeat('Tekst o gabinecie. ', 30).'</p><a href="mailto:'.$mail.'">napisz</a></main></body></html>';
+        Http::fake(function (Request $r) use ($page) {
+            if (str_contains($r->url(), 'places.googleapis.com')) {
+                return Http::response(['places' => array_map(fn ($n) => ['id' => 'g'.$n, 'displayName' => ['text' => 'Gabinet '.$n], 'websiteUri' => "https://gabinet{$n}.example/"], [1, 2, 3, 4])]);
+            }
+            preg_match('~gabinet(\d)\.example~', $r->url(), $m);
+
+            return $m && rtrim((string) parse_url($r->url(), PHP_URL_PATH), '/') === ''
+                ? Http::response($page($m[1] === '4' ? 'logo@2x.png' : "kontakt@gabinet{$m[1]}.example"), 200, ['Content-Type' => 'text/html; charset=UTF-8']) : Http::response('', 404);
+        });
+        Mail::fake();
+        $this->actingAs(User::factory()->create());
+        $this->post('/leads/campaigns', ['industry' => 'gabinet stomatologiczny', 'city' => 'Gniezno'])->assertSessionHasNoErrors();
+        $auto = app(\App\Services\Leads\LeadAutopilot::class);
+        $monday = \Carbon\CarbonImmutable::parse('2027-01-11 10:20:00');
+        $this->travelTo($monday);
+
+        $this->assertSame('automat wyłączony', $auto->run()['skipped']);
+        $this->post('/leads/auto', ['enabled' => true, 'daily_limit' => 2, 'variant' => 'ask', 'min_score' => 0])->assertSessionHasNoErrors();
+        $this->assertSame('dzień wolny', $auto->run(\Carbon\CarbonImmutable::parse('2027-01-06 10:20:00'))['skipped'], '6 stycznia – święto');
+
+        // 1. uruchomienie: firmy z Google + audyty; kolejka w testach działa od razu, więc pierwsza wiadomość też wychodzi
+        $r = $auto->run($monday);
+        $this->assertSame([4, 4], [$r['imported'], $r['audits']]);
+        $this->assertSame(1, $r['sent'], 'limit 2 dziennie rozłożony na kilka godzin');
+        $r = $auto->run($monday);
+        $this->assertSame([0, 0, 1], [$r['imported'], $r['audits'], $r['sent']]);
+        $this->assertSame(0, $auto->run($monday)['sent'], 'dzienny limit wykorzystany');
+
+        $sent = Lead::where('status', 'contacted')->get();
+        $this->assertCount(2, $sent);
+        $this->assertTrue($sent->every(fn (Lead $l) => $l->sent_auto && str_contains($l->message_body, 'Czy mogę go Państwu przesłać?')));
+        $this->assertSame(1, \App\Models\LeadCampaign::first()->refresh()->found > 0 ? 1 : 0);
+
+        // następnego dnia: reszta; adres-śmieć z kodu strony (logo@2x.png) nie dostaje wiadomości
+        $this->travelTo($monday->addDay());
+        $this->assertSame(1, $auto->run($monday->addDay())['sent']);
+        $this->assertSame(0, $auto->run($monday->addDay())['sent']);
+        $this->assertNull(Lead::where('name', 'Gabinet 4')->first()->email);
+        $this->assertSame('new', Lead::where('name', 'Gabinet 4')->value('status'));
+
+        $this->get('/leads')->assertOk()->assertInertia(fn (Assert $p) => $p->where('auto.enabled', true)->where('auto.from', 'biuro@agencja.example')
+            ->where('auto.dedicated_mail', true)->where('dailyLimit', 2)->has('campaigns', 1));
+    }
+
+    public function test_tech_segments_convert_and_followups(): void
+    {
+        config(['adpilot.pagespeed.enabled' => false, 'adpilot.browser_check.enabled' => false]);
+        $page = fn (string $extra) => '<!doctype html><html lang="pl"><head><title>Firma</title>'.$extra.'</head><body><main><h1>Firma</h1><h1>Drugi</h1>'
+            .'<p>'.str_repeat('Tekst o firmie. ', 30).'</p></main></body></html>';
+        Http::fake(function (Request $r) use ($page) {
+            $path = rtrim((string) parse_url($r->url(), PHP_URL_PATH), '/');
+
+            return match (true) {
+                $path !== '' => Http::response('', 404),
+                str_contains($r->url(), 'wp.example') => Http::response($page('<link rel="stylesheet" href="/wp-content/themes/x/style.css">'), 200, ['Content-Type' => 'text/html; charset=UTF-8']),
+                str_contains($r->url(), 'html.example') => Http::response($page(''), 200, ['Content-Type' => 'text/html; charset=UTF-8']),
+                default => Http::response('', 404),
+            };
+        });
+        Mail::fake();
+        $this->actingAs(User::factory()->create(['name' => 'Adrian']));
+        $this->post('/leads', ['name' => 'Firma WP', 'website_url' => 'wp.example', 'email' => 'biuro@wp.example'])->assertSessionHasNoErrors();
+        $this->post('/leads', ['name' => 'Firma HTML', 'website_url' => 'html.example', 'email' => 'biuro@html.example'])->assertSessionHasNoErrors();
+        $this->post('/leads', ['name' => 'Bez strony', 'email' => 'x@poczta.example'])->assertSessionHasNoErrors();
+        $this->post('/leads/audit-all')->assertSessionHasNoErrors();
+
+        $wp = Lead::where('name', 'Firma WP')->first();
+        $html = Lead::where('name', 'Firma HTML')->first();
+        $none = Lead::where('name', 'Bez strony')->first();
+        $this->assertSame(['wordpress', 'WordPress'], [$wp->tech, $wp->platform]);
+        $this->assertSame(['custom', null], [$html->tech, $html->platform]);
+        $this->assertSame('none', $none->tech);
+
+        // zdanie o technologii tylko tam, gdzie ma znaczenie
+        $this->post("/leads/{$wp->id}/message", ['variant' => 'ask']);
+        $this->post("/leads/{$html->id}/message", ['variant' => 'ask']);
+        $this->assertStringContainsString('działa na WordPressie', $wp->refresh()->message_body);
+        $this->assertStringNotContainsString('WordPress', $html->refresh()->message_body);
+
+        // lista: filtr po technologii
+        $this->get('/leads?tech=wordpress')->assertOk()->assertInertia(fn (Assert $p) => $p->has('leads', 1)->where('leads.0.name', 'Firma WP')
+            ->where('tech', 'wordpress')->where('techCounts.wordpress', 1)->where('techCounts.none', 1));
+
+        // automat: tylko wybrana technologia
+        $this->post('/leads/auto', ['enabled' => true, 'daily_limit' => 6, 'variant' => 'ask', 'min_score' => 0, 'techs' => ['wordpress']])->assertSessionHasNoErrors();
+        $monday = \Carbon\CarbonImmutable::parse('2027-01-11 10:20:00');
+        $this->travelTo($monday);
+        $auto = app(\App\Services\Leads\LeadAutopilot::class);
+        $this->assertSame(1, $auto->run($monday)['sent']);
+        $this->assertSame(0, $auto->run($monday)['sent'], 'pozostałe firmy mają inną technologię');
+        $this->assertSame(['contacted', 'new', 'new'], [$wp->refresh()->status, $html->refresh()->status, $none->refresh()->status]);
+        // zapis ustawień bez pola techs nie kasuje wyboru
+        $this->post('/leads/auto', ['enabled' => true, 'daily_limit' => 6, 'variant' => 'ask', 'min_score' => 0]);
+        $this->assertSame(['wordpress'], \App\Services\Leads\LeadAutopilot::techs());
+
+        // przypomnienie na „Dziś” po kilku dniach bez odpowiedzi
+        $followups = app(\App\Services\Sales\Followups::class);
+        $this->assertCount(0, $followups->due()->where('type', 'lead'));
+        $this->travelTo($monday->addDays(6));
+        $due = $followups->due()->where('type', 'lead')->values();
+        $this->assertCount(1, $due);
+        $this->assertSame('Firma WP', $due[0]['who']);
+        $this->post("/followups/lead/{$wp->id}", ['action' => 'contacted'])->assertSessionHasNoErrors();
+        $this->assertCount(0, $followups->due()->where('type', 'lead'));
+
+        // lead → klient
+        $this->post("/leads/{$none->id}/convert")->assertSessionHasErrors('send'); // bez strony nie ma karty klienta
+        $this->post("/leads/{$wp->id}/convert")->assertRedirect();
+        $wp->refresh();
+        $client = Client::find($wp->client_id);
+        $this->assertSame(['Firma WP', 'biuro@wp.example', 'won'], [$client->name, $client->contact_email, $wp->status]);
+        $this->assertStringContainsString('Technologia strony: WordPress', $client->notes);
+        $this->assertSame($client->id, $wp->audit->client_id);
+        $this->post("/leads/{$wp->id}/convert")->assertRedirect();
+        $this->assertSame(1, Client::count(), 'drugie kliknięcie nie dubluje klienta');
+    }
+
+    public function test_inbox_matches_replies_optouts_and_bounces(): void
+    {
+        config(['adpilot.leads.from_address' => 'biuro@agencja.example']);
+        $lead = fn (string $name, string $email, ?string $site = null, string $status = 'contacted') => Lead::create(['name' => $name, 'email' => $email, 'website_url' => $site,
+            'source' => 'manual', 'status' => $status, 'contacted_at' => now()->subDays(2), 'followup_at' => now()->addDays(3)]);
+        $a = $lead('Alfa', 'biuro@alfa.example', 'https://alfa.example');
+        $b = $lead('Beta', 'kontakt@beta.example', 'https://www.beta.example');
+        $c = $lead('Gamma', 'gamma@gmail.com');
+        $d = $lead('Delta', 'zly@delta.example');
+        $e = $lead('Nowy', 'nowy@nowy.example', null, 'new');
+
+        $inbox = app(\App\Services\Leads\LeadInbox::class);
+        $this->assertArrayHasKey('skipped', $inbox->run(), 'bez ustawionej skrzynki nic nie czyta');
+        $messages = [
+            ['id' => 'm1', 'from' => 'biuro@alfa.example', 'subject' => 'Re: Strona alfa.example', 'date' => '2027-01-12 09:00:00',
+                'text' => "Dzień dobry,\nchętnie zobaczę raport, proszę o przesłanie.\n\nW dniu 11.01.2027 o 10:20 Adrian pisze:\n> Jeśli nie chce Pan/Pani dostawać ode mnie wiadomości, proszę o krótką odpowiedź"],
+            ['id' => 'm2', 'from' => 'szef@beta.example', 'subject' => 'Re: Strona', 'text' => 'Proszę nie pisać więcej, nie jesteśmy zainteresowani.'],
+            ['id' => 'm3', 'from' => 'ktos@gmail.com', 'subject' => 'Pytanie', 'text' => 'Wiadomość od kogoś innego z gmaila'],
+            ['id' => 'm4', 'from' => 'MAILER-DAEMON@serwer.example', 'subject' => 'Undelivered Mail Returned to Sender', 'text' => 'The address <zly@delta.example> does not exist. Sent from biuro@agencja.example'],
+            ['id' => 'm5', 'from' => 'biuro@agencja.example', 'subject' => 'Kopia', 'text' => 'własna wiadomość'],
+            ['id' => 'm6', 'from' => 'nowy@nowy.example', 'subject' => 'Zapytanie', 'text' => 'Firma, do której jeszcze nie pisaliśmy'],
+            ['id' => 'm7', 'from' => 'newsletter@sklep.example', 'subject' => 'Promocja', 'text' => 'Wypisz się tutaj'],
+        ];
+        $this->assertSame(['replies' => 1, 'optouts' => 1, 'bounces' => 1], $inbox->process($messages));
+        $this->assertSame(['replies' => 0, 'optouts' => 0, 'bounces' => 0], $inbox->process($messages), 'ta sama poczta drugi raz nic nie zmienia');
+        $this->assertSame(3, \Illuminate\Support\Facades\DB::table('lead_inbox_messages')->count(), 'zapisane tylko wiadomości dopasowane do leadów');
+
+        $a->refresh();
+        $this->assertSame('replied', $a->status);
+        $this->assertSame("Dzień dobry,\nchętnie zobaczę raport, proszę o przesłanie.", $a->reply_excerpt, 'bez cytowanej wiadomości – inaczej zdanie o rezygnacji z naszego maila oznaczałoby rezygnację');
+        $this->assertFalse($a->opted_out);
+        $this->assertTrue($a->followup_at->isPast());
+
+        $b->refresh();
+        $this->assertSame(['lost', true, null], [$b->status, $b->opted_out, $b->followup_at], 'odpowiedź z innego adresu tej samej domeny');
+        $this->assertSame('contacted', $c->refresh()->status, 'wspólna domena pocztowa nie łączy z leadem');
+        $d->refresh();
+        $this->assertSame('contacted', $d->status);
+        $this->assertStringContainsString('nie dotarła', $d->notes);
+        $this->assertTrue($d->followup_at->isPast());
+        $this->assertSame('new', $e->refresh()->status);
+
+        // firma, która poprosiła o brak kontaktu, nie dostanie wiadomości nawet po przywróceniu do nowych
+        Mail::fake();
+        $this->actingAs(User::factory()->create());
+        $b->update(['status' => 'new', 'message_body' => 'Dzień dobry']);
+        $this->post("/leads/{$b->id}/send")->assertSessionHasErrors('send');
+        Mail::assertNothingSent();
+
+        // odpowiedź widać w przypomnieniach
+        $due = app(\App\Services\Sales\Followups::class)->due()->where('type', 'lead')->keyBy('who');
+        $this->assertStringContainsString('chętnie zobaczę raport', $due['Alfa']['hint']);
+        $this->assertStringContainsString('zadzwoń', $due['Delta']['hint']);
+        $this->assertArrayNotHasKey('Beta', $due->all());
+    }
 }

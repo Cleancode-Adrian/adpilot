@@ -2,6 +2,7 @@
 
 namespace App\Services\Sales;
 
+use App\Models\Lead;
 use App\Models\Quote;
 use App\Models\WebAudit;
 use Illuminate\Support\Collection;
@@ -48,12 +49,35 @@ class Followups
                 'url' => "/audits/{$a->id}",
             ]);
 
-        return $quotes->concat($audits)->sortBy('since')->values();
+        // Leady: firma odpowiedziała (odpisz), otworzyła raport albo minął czas od pierwszej wiadomości
+        $leads = Lead::whereIn('status', ['contacted', 'replied'])->whereNull('client_id')->whereNotNull('followup_at')->where('followup_at', '<=', $now)->get()
+            ->map(fn (Lead $l) => [
+                'type' => 'lead',
+                'id' => $l->id,
+                'title' => $l->status === 'replied' ? 'Lead odpowiedział' : 'Lead: ponowny kontakt',
+                'who' => $l->name,
+                'contact' => array_filter(['email' => $l->email, 'phone' => $l->phone]),
+                'since' => $l->replied_at ?? $l->contacted_at ?? $l->updated_at,
+                'hint' => match (true) {
+                    $l->status === 'replied' => 'Odpowiedź: „'.mb_strimwidth(preg_replace('/\s+/', ' ', (string) $l->reply_excerpt), 0, 140, '…').'”',
+                    (bool) $l->report_viewed_at => 'Firma otworzyła raport'.($l->report_views > 1 ? " {$l->report_views} razy" : '').' – zadzwoń.',
+                    ! $l->email => 'Brak działającego adresu e-mail – zadzwoń.',
+                    default => 'Brak odpowiedzi na pierwszą wiadomość – zadzwoń albo odpuść.',
+                },
+                'url' => '/leads?status='.$l->status,
+            ]);
+
+        return $quotes->concat($audits)->concat($leads)->sortBy('since')->values();
     }
 
     /** contacted – przypomnij znowu za 7 dni; off – nie przypominaj. */
-    public function handle(Quote|WebAudit $item, string $action): void
+    public function handle(Quote|WebAudit|Lead $item, string $action): void
     {
+        if ($item instanceof Lead) {
+            $item->update(['followup_at' => $action === 'off' ? null : now()->addDays(self::NEXT_AFTER_DAYS)]);
+
+            return;
+        }
         $item->update($action === 'off'
             ? ['followup_off' => true]
             : ['followup_at' => now()->addDays(self::NEXT_AFTER_DAYS)]);

@@ -1,10 +1,10 @@
 import { Button } from '@/components/ui/button';
 import { date } from '@/lib/format';
 import { Link, router } from '@inertiajs/react';
-import { BellOff, Check, FileSignature, Mail, Phone, ScanSearch } from 'lucide-react';
+import { BellOff, Check, FileSignature, Mail, Phone, ScanSearch, Target } from 'lucide-react';
 
 export interface Followup {
-    type: 'quote' | 'audit';
+    type: 'quote' | 'audit' | 'lead';
     id: number;
     title: string;
     who: string | null;
@@ -22,7 +22,7 @@ export function FollowupList({ items }: { items: Followup[] }) {
     return (
         <ul className="divide-y">
             {items.map((f) => {
-                const Icon = f.type === 'quote' ? FileSignature : ScanSearch;
+                const Icon = f.type === 'quote' ? FileSignature : f.type === 'lead' ? Target : ScanSearch;
                 const days = Math.floor((Date.now() - new Date(f.since).getTime()) / 86400000);
                 return (
                     <li key={`${f.type}-${f.id}`} className="flex flex-wrap items-start gap-x-4 gap-y-2 py-2.5">

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\CareTask;
+use App\Models\Lead;
 use App\Models\Quote;
 use App\Models\WebAudit;
 use App\Services\Sales\Followups;
@@ -50,7 +51,12 @@ class WorkController extends Controller
     public function followup(Request $request, string $type, int $id, Followups $followups)
     {
         $data = $request->validate(['action' => ['required', Rule::in(['contacted', 'off'])]]);
-        $item = $type === 'quote' ? Quote::findOrFail($id) : ($type === 'audit' ? WebAudit::findOrFail($id) : abort(404));
+        $item = match ($type) {
+            'quote' => Quote::findOrFail($id),
+            'audit' => WebAudit::findOrFail($id),
+            'lead' => Lead::findOrFail($id),
+            default => abort(404),
+        };
         $followups->handle($item, $data['action']);
 
         return back()->with('success', $data['action'] === 'off' ? 'Przypomnienie wyłączone.' : 'Zapisano kontakt – przypomnę za '.Followups::NEXT_AFTER_DAYS.' dni.');

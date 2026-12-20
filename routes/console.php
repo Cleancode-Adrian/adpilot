@@ -21,6 +21,8 @@ use App\Services\Billing\BillingService;
 use App\Services\Care\CarePlanImporter;
 use App\Services\Care\CarePlanner;
 use App\Services\ClientSync;
+use App\Services\Leads\LeadAutopilot;
+use App\Services\Leads\LeadInbox;
 use App\Services\Demo\DemoDataGenerator;
 use App\Services\Monitoring\UptimeMonitor;
 use App\Services\Sales\Followups;
@@ -50,6 +52,16 @@ Artisan::command('care:import-plan {plan : nazwa pliku z database/care-plans, np
     $this->info(($r['created_client'] ? 'Dodano klienta' : 'Klient już był').': '.$r['client']->name.' (#'.$r['client']->id.')');
     $this->line("Zadania stałe w planie: {$r['templates']} · nowe zadania jednorazowe: {$r['tasks']} · nowe zadania z harmonogramu (ten i następny miesiąc): {$r['planned']}");
 })->purpose('Wgrywa gotowy plan opieki klienta (zadania stałe z checklistami + zadania na konkretne dni)');
+
+Artisan::command('leads:autopilot', function (LeadAutopilot $autopilot) {
+    $r = $autopilot->run();
+    $this->line(isset($r['skipped']) ? 'Pominięto: '.$r['skipped'] : "Nowe firmy z Google: {$r['imported']} · zlecone audyty: {$r['audits']} · wysłane wiadomości: {$r['sent']}");
+})->purpose('Automat leadów: dobiera firmy z Google, audytuje strony i wysyła pierwsze wiadomości (do dziennego limitu)');
+
+Artisan::command('leads:inbox', function (LeadInbox $inbox) {
+    $r = $inbox->run();
+    $this->line(isset($r['skipped']) ? 'Pominięto: '.$r['skipped'] : "Odpowiedzi: {$r['replies']} · rezygnacje: {$r['optouts']} · zwrotki: {$r['bounces']}");
+})->purpose('Czyta skrzynkę nadawcy i przypisuje odpowiedzi, rezygnacje i zwrotki do leadów');
 
 Artisan::command('adpilot:demo', function () {
     foreach ([DemoDataGenerator::createClient(), DemoDataGenerator::createLeadsClient()] as $client) {
@@ -196,6 +208,8 @@ Schedule::call(fn () => Client::active()->where('has_ads', false)->where('is_dem
     ->whereHas('integrations', fn ($q) => $q->where('provider', 'google'))->with('integrations')->get()
     ->filter(fn ($c) => $c->integration('google')?->setting('gsc_site'))
     ->each(fn ($c) => SyncSearchConsoleJob::dispatch($c)))->dailyAt('06:10')->name('adpilot-gsc');
+Schedule::command('leads:autopilot')->weekdays()->hourlyAt(20)->between('9:00', '15:30')->name('adpilot-leads-autopilot')->withoutOverlapping();
+Schedule::command('leads:inbox')->everyThirtyMinutes()->between('7:00', '20:00')->when(fn () => LeadInbox::configured())->name('adpilot-leads-inbox')->withoutOverlapping();
 Schedule::command('adpilot:digest')->dailyAt('08:00');
 Schedule::command('adpilot:backup')->dailyAt('03:00');
 Schedule::command('adpilot:monthly-reports')->monthlyOn(2, '07:00');

@@ -1,3 +1,4 @@
+import { type LeadAuto, LeadAutopilot, type LeadCampaign } from '@/components/adpilot/lead-autopilot';
 import { EmptyState, NativeSelect, Section } from '@/components/adpilot/ui';
 import InputError from '@/components/input-error';
 import { Button } from '@/components/ui/button';
@@ -6,7 +7,7 @@ import { Label } from '@/components/ui/label';
 import AppLayout from '@/layouts/app-layout';
 import { dateTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import { Head, router, useForm, usePage } from '@inertiajs/react';
+import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import { ChevronDown, ExternalLink, Eye, Mail, MapPin, Phone, RefreshCw, ScanSearch, Search, Send, Star, Trash2, UserPlus } from 'lucide-react';
 import { useState } from 'react';
 
@@ -33,6 +34,12 @@ interface Lead {
     followup_at: string | null;
     report_viewed_at: string | null;
     report_views: number;
+    client_id: number | null;
+    tech: string | null;
+    platform: string | null;
+    replied_at: string | null;
+    reply_excerpt: string | null;
+    opted_out: boolean;
     audit: { id: number; status: 'pending' | 'running' | 'done' | 'failed'; score: number | null; url: string | null } | null;
 }
 
@@ -61,7 +68,17 @@ function ScoreBadge({ lead }: { lead: Lead }) {
     );
 }
 
-function LeadRow({ lead, statuses, variants }: { lead: Lead; statuses: Record<string, string>; variants: Record<string, string> }) {
+function LeadRow({
+    lead,
+    statuses,
+    variants,
+    techs,
+}: {
+    lead: Lead;
+    statuses: Record<string, string>;
+    variants: Record<string, string>;
+    techs: Record<string, string>;
+}) {
     const [open, setOpen] = useState(false);
     const [subject, setSubject] = useState(lead.message_subject ?? '');
     const [body, setBody] = useState(lead.message_body ?? '');
@@ -84,6 +101,7 @@ function LeadRow({ lead, statuses, variants }: { lead: Lead; statuses: Record<st
                         <span className="text-muted-foreground block text-xs">
                             {[lead.industry, lead.city].filter(Boolean).join(' · ')}
                             {lead.website_url ? ` · ${short(lead.website_url)}` : ' · brak strony'}
+                            {lead.website_url && lead.tech && ` · ${lead.platform ?? techs[lead.tech] ?? lead.tech}`}
                             {lead.rating !== null && (
                                 <>
                                     {' · '}
@@ -100,6 +118,7 @@ function LeadRow({ lead, statuses, variants }: { lead: Lead; statuses: Record<st
                             <Eye className="size-3" /> otworzył raport{lead.report_views > 1 ? ` ×${lead.report_views}` : ''}
                         </span>
                     )}
+                    {lead.opted_out && <span className="text-xs font-medium text-[#b42f2f] dark:text-[#f08080]">prosi o brak kontaktu</span>}
                     {followupDue && <span className="text-xs font-medium text-[#b42f2f] dark:text-[#f08080]">czas na ponowny kontakt</span>}
                     <ScoreBadge lead={lead} />
                     {lead.status !== 'new' && <span className="text-muted-foreground text-xs">{statuses[lead.status]}</span>}
@@ -132,6 +151,15 @@ function LeadRow({ lead, statuses, variants }: { lead: Lead; statuses: Record<st
                         {lead.address && <span className="text-muted-foreground">{lead.address}</span>}
                         {lead.contacted_at && <span className="text-muted-foreground">wysłano {dateTime(lead.contacted_at)}</span>}
                     </div>
+
+                    {lead.reply_excerpt && (
+                        <div className="bg-muted/50 rounded-md border px-3 py-2 text-sm">
+                            <div className="text-muted-foreground mb-1 text-xs">
+                                Odpowiedź firmy{lead.replied_at ? ` · ${dateTime(lead.replied_at)}` : ''} (pełna wiadomość jest w skrzynce)
+                            </div>
+                            <p className="whitespace-pre-wrap">{lead.reply_excerpt}</p>
+                        </div>
+                    )}
 
                     <div className="flex flex-wrap items-end gap-2">
                         {lead.website_url && (
@@ -233,9 +261,19 @@ function LeadRow({ lead, statuses, variants }: { lead: Lead; statuses: Record<st
                                     </Button>
                                 </>
                             )}
-                            {lead.status === 'replied' && (
-                                <Button variant="outline" size="sm" onClick={() => patch({ status: 'won' })}>
-                                    Został klientem
+                            {(lead.status === 'replied' || lead.status === 'contacted' || lead.status === 'won') && !lead.client_id && (
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => confirm(`Utworzyć kartę klienta „${lead.name}”?`) && post('convert')}
+                                    title="Tworzy klienta z danymi firmy i przypina do niego audyt"
+                                >
+                                    <UserPlus className="size-4" /> Został klientem – utwórz kartę
+                                </Button>
+                            )}
+                            {lead.client_id && (
+                                <Button variant="outline" size="sm" asChild>
+                                    <Link href={`/clients/${lead.client_id}`}>Karta klienta</Link>
                                 </Button>
                             )}
                             {lead.status !== 'lost' && lead.status !== 'won' && (
@@ -284,6 +322,12 @@ export default function LeadsIndex({
     sentToday,
     dailyLimit,
     followupsDue,
+    auto,
+    campaigns,
+    tech,
+    techs,
+    techCounts,
+    inboxReady,
 }: {
     leads: Lead[];
     status: string;
@@ -294,11 +338,17 @@ export default function LeadsIndex({
     sentToday: number;
     dailyLimit: number;
     followupsDue: number;
+    auto: LeadAuto;
+    campaigns: LeadCampaign[];
+    tech: string | null;
+    techs: Record<string, string>;
+    techCounts: Record<string, number>;
+    inboxReady: boolean;
 }) {
     const search = useForm({ industry: '', city: '', pages: 1 });
     const add = useForm({ name: '', website_url: '', email: '', phone: '', industry: '', city: '' });
     const toAudit = leads.filter((l) => l.status === 'new' && l.website_url && !l.audit).length;
-    const go = (s: string) => router.get('/leads', { status: s }, { preserveScroll: true });
+    const go = (s: string, t: string | null = tech) => router.get('/leads', t ? { status: s, tech: t } : { status: s }, { preserveScroll: true });
 
     return (
         <AppLayout breadcrumbs={[{ title: 'Leady', href: '/leads' }]}>
@@ -312,6 +362,16 @@ export default function LeadsIndex({
                         {followupsDue > 0 && ` · ${followupsDue} do ponownego kontaktu`}.
                     </p>
                 </div>
+
+                <LeadAutopilot
+                    auto={auto}
+                    campaigns={campaigns}
+                    variants={variants}
+                    dailyLimit={dailyLimit}
+                    placesReady={placesReady}
+                    techs={techs}
+                    inboxReady={inboxReady}
+                />
 
                 <div className="grid gap-4 lg:grid-cols-2">
                     <Section
@@ -433,12 +493,33 @@ export default function LeadsIndex({
                             </Button>
                         ))}
                     </div>
+                    {(Object.keys(techCounts).length > 0 || tech) && (
+                        <div className="mb-3 flex flex-wrap items-center gap-1.5">
+                            <span className="text-muted-foreground text-xs">Technologia strony:</span>
+                            <Button variant={tech === null ? 'secondary' : 'ghost'} size="sm" className="h-7" onClick={() => go(status, null)}>
+                                wszystkie
+                            </Button>
+                            {Object.entries(techs)
+                                .filter(([k]) => techCounts[k] || tech === k)
+                                .map(([k, label]) => (
+                                    <Button
+                                        key={k}
+                                        variant={tech === k ? 'secondary' : 'ghost'}
+                                        size="sm"
+                                        className="h-7"
+                                        onClick={() => go(status, k)}
+                                    >
+                                        {label.replace(/ \(.*\)$/, '')} ({techCounts[k] ?? 0})
+                                    </Button>
+                                ))}
+                        </div>
+                    )}
                     {leads.length === 0 ? (
                         <EmptyState title="Brak firm na tej liście">Wyszukaj firmy w Google albo dodaj pierwszą ręcznie.</EmptyState>
                     ) : (
                         <ul className="grid gap-2">
                             {leads.map((l) => (
-                                <LeadRow key={l.id} lead={l} statuses={statuses} variants={variants} />
+                                <LeadRow key={l.id} lead={l} statuses={statuses} variants={variants} techs={techs} />
                             ))}
                         </ul>
                     )}

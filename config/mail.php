@@ -37,6 +37,18 @@ return [
 
     'mailers' => [
 
+        // Osobna skrzynka do pierwszych wiadomości do firm (zakładka Leady) – np. biuro@twojadomena.pl
+        'leads' => [
+            'transport' => 'smtp',
+            'host' => env('LEADS_MAIL_HOST'),
+            'port' => env('LEADS_MAIL_PORT', 587),
+            'encryption' => env('LEADS_MAIL_ENCRYPTION', 'tls'),
+            'username' => env('LEADS_MAIL_USERNAME'),
+            'password' => env('LEADS_MAIL_PASSWORD'),
+            'timeout' => 20,
+            'local_domain' => env('MAIL_EHLO_DOMAIN', parse_url(env('APP_URL', 'http://localhost'), PHP_URL_HOST)),
+        ],
+
         'smtp' => [
             'transport' => 'smtp',
             'url' => env('MAIL_URL'),
