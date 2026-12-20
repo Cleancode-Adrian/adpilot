@@ -148,6 +148,7 @@ Route::middleware(['auth'])->group(function () {
     // Pozyskiwanie klientów
     Route::get('leads', [LeadController::class, 'index'])->name('leads.index');
     Route::post('leads', [LeadController::class, 'store'])->name('leads.store');
+    Route::post('leads/import', [LeadController::class, 'import'])->middleware('throttle:10,1')->name('leads.import');
     Route::post('leads/search', [LeadController::class, 'search'])->middleware('throttle:10,1')->name('leads.search');
     Route::post('leads/audit-all', [LeadController::class, 'auditAll'])->middleware('throttle:6,1')->name('leads.audit-all');
     Route::post('leads/auto', [LeadController::class, 'auto'])->name('leads.auto');

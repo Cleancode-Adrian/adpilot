@@ -296,4 +296,38 @@ class LeadsTest extends TestCase
         $this->assertStringContainsString('zadzwoń', $due['Delta']['hint']);
         $this->assertArrayNotHasKey('Beta', $due->all());
     }
+
+    public function test_import_list_from_text_and_file(): void
+    {
+        Client::create(['name' => 'Obecny klient', 'website_url' => 'https://klient.example', 'currency' => 'PLN']);
+        $this->actingAs(User::factory()->create());
+        $this->post('/leads/import', [])->assertSessionHasErrors('list');
+        $this->post('/leads/import', ['list' => "sama nazwa bez danych\ninna linia"])->assertSessionHasErrors('list');
+
+        $list = "Nazwa;WWW;E-mail;Telefon\n"
+            ."Firma A; firma-a.example; biuro@firma-a.example; 61 111 22 33\n"
+            ."https://www.firma-b.example/kontakt\n"
+            ."kontakt@firma-c.example; Firma C\n"
+            ."Firma D; +48 600 700 800\n"
+            ."Obecny; www.klient.example\n"
+            ."Duplikat A; https://firma-a.example/\n"
+            ."linia bez danych\n";
+        $this->post('/leads/import', ['list' => $list, 'industry' => 'stolarz', 'city' => 'Gniezno'])->assertSessionHasNoErrors()
+            ->assertSessionHas('success', 'Import: dodano 4, pominięto 2 (już na liście albo klient), 1 linii bez adresu strony, e-maila i telefonu.');
+        $a = Lead::where('name', 'Firma A')->first();
+        $this->assertSame(['https://firma-a.example', 'biuro@firma-a.example', '61 111 22 33', 'stolarz', 'Gniezno', 'import'],
+            [rtrim($a->website_url, '/'), $a->email, $a->phone, $a->industry, $a->city, $a->source]);
+        $this->assertSame('firma-b.example', Lead::where('website_url', 'like', '%firma-b%')->value('name'), 'bez nazwy – domena');
+        $c = Lead::where('name', 'Firma C')->first();
+        $this->assertSame([null, 'kontakt@firma-c.example', 'none'], [$c->website_url, $c->email, $c->tech]);
+        $this->assertSame('+48 600 700 800', Lead::where('name', 'Firma D')->value('phone'));
+
+        // plik CSV z Excela: przecinki, cudzysłowy, kodowanie Windows-1250; ponowny import nie dubluje
+        $csv = iconv('UTF-8', 'Windows-1250', "\"Zakład Ślusarski, Żak\",zak.example,biuro@zak.example\nFirma A,firma-a.example\n");
+        $file = \Illuminate\Http\UploadedFile::fake()->createWithContent('firmy.csv', $csv);
+        $this->post('/leads/import', ['file' => $file])->assertSessionHasNoErrors();
+        $this->assertSame('https://zak.example', rtrim(Lead::where('name', 'Zakład Ślusarski, Żak')->value('website_url'), '/'));
+        $this->assertSame(5, Lead::count());
+        $this->post('/leads/import', ['file' => \Illuminate\Http\UploadedFile::fake()->create('firmy.xlsx', 10)])->assertSessionHasErrors('file');
+    }
 }

@@ -10,6 +10,7 @@ use App\Models\Setting;
 use App\Models\WebAudit;
 use App\Services\Leads\LeadAutopilot;
 use App\Services\Leads\LeadInbox;
+use App\Services\Leads\LeadListImporter;
 use App\Services\Leads\LeadTech;
 use App\Services\Leads\LeadMailer;
 use App\Services\Leads\LeadMessage;
@@ -96,6 +97,27 @@ class LeadController extends Controller
         $scorer->refresh(Lead::create($data + ['source' => 'manual', 'created_by' => $request->user()->id]));
 
         return back()->with('success', 'Dodano lead.');
+    }
+
+    /** Import listy firm: wklejony tekst albo plik CSV/TXT (adres strony, e-mail, telefon, nazwa – w dowolnej kolejności). */
+    public function import(Request $request, LeadListImporter $importer)
+    {
+        $data = $request->validate([
+            'list' => 'nullable|string|max:200000', 'file' => 'nullable|file|max:1024|extensions:csv,txt',
+            'industry' => 'nullable|string|max:120', 'city' => 'nullable|string|max:120',
+        ]);
+        $text = trim((string) ($data['list'] ?? ''))."\n".($request->file('file') ? (string) file_get_contents($request->file('file')->getRealPath()) : '');
+        if (trim($text) === '') {
+            throw ValidationException::withMessages(['list' => 'Wklej listę firm albo wybierz plik CSV / TXT.']);
+        }
+        $r = $importer->import($text, $data['industry'] ?? null, $data['city'] ?? null, $request->user()->id);
+        if (! $r['added'] && ! $r['duplicates']) {
+            throw ValidationException::withMessages(['list' => 'Nie znalazłem żadnej firmy – w każdej linii powinien być adres strony, e-mail albo telefon.']);
+        }
+
+        return back()->with('success', "Import: dodano {$r['added']}".($r['duplicates'] ? ", pominięto {$r['duplicates']} (już na liście albo klient)" : '')
+            .($r['invalid'] ? ", {$r['invalid']} linii bez adresu strony, e-maila i telefonu" : '')
+            .($r['truncated'] ? '. Wczytano pierwsze '.LeadListImporter::MAX_ROWS.' linii – resztę zaimportuj osobno' : '').'.');
     }
 
     public function update(Request $request, Lead $lead)

@@ -8,7 +8,22 @@ import AppLayout from '@/layouts/app-layout';
 import { dateTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
-import { ChevronDown, ExternalLink, Eye, Mail, MapPin, Phone, RefreshCw, ScanSearch, Search, Send, Star, Trash2, UserPlus } from 'lucide-react';
+import {
+    ChevronDown,
+    ExternalLink,
+    Eye,
+    Mail,
+    MapPin,
+    Phone,
+    RefreshCw,
+    ScanSearch,
+    Search,
+    Send,
+    Star,
+    Trash2,
+    Upload,
+    UserPlus,
+} from 'lucide-react';
 import { useState } from 'react';
 
 interface Lead {
@@ -347,6 +362,8 @@ export default function LeadsIndex({
 }) {
     const search = useForm({ industry: '', city: '', pages: 1 });
     const add = useForm({ name: '', website_url: '', email: '', phone: '', industry: '', city: '' });
+    const imp = useForm<{ list: string; file: File | null; industry: string; city: string }>({ list: '', file: null, industry: '', city: '' });
+    const [fileKey, setFileKey] = useState(0);
     const toAudit = leads.filter((l) => l.status === 'new' && l.website_url && !l.audit).length;
     const go = (s: string, t: string | null = tech) => router.get('/leads', t ? { status: s, tech: t } : { status: s }, { preserveScroll: true });
 
@@ -473,6 +490,58 @@ export default function LeadsIndex({
                         <InputError message={add.errors.website_url ?? add.errors.email} className="mt-2" />
                     </Section>
                 </div>
+
+                <Section
+                    title="Import listy firm"
+                    description="Wklej listę (jedna firma w linii) albo wybierz plik CSV / TXT. W linii może być adres strony, e-mail, telefon i nazwa – w dowolnej kolejności. Komórki skopiowane z Excela też działają."
+                >
+                    <form
+                        className="grid gap-3"
+                        onSubmit={(e) => {
+                            e.preventDefault();
+                            imp.post('/leads/import', {
+                                preserveScroll: true,
+                                onSuccess: () => {
+                                    imp.reset();
+                                    setFileKey((k) => k + 1);
+                                },
+                            });
+                        }}
+                    >
+                        <textarea
+                            value={imp.data.list}
+                            onChange={(e) => imp.setData('list', e.target.value)}
+                            rows={4}
+                            placeholder={'firma-a.pl\nFirma B; firma-b.pl; biuro@firma-b.pl; 61 111 22 33'}
+                            className="border-input bg-background w-full rounded-md border px-3 py-2 font-mono text-sm"
+                            aria-label="Lista firm do importu"
+                        />
+                        <div className="grid gap-3 sm:grid-cols-[2fr_1fr_1fr_auto] sm:items-end">
+                            <div className="grid gap-1.5">
+                                <Label htmlFor="import_file">albo plik CSV / TXT (do 1 MB)</Label>
+                                <Input
+                                    key={fileKey}
+                                    id="import_file"
+                                    type="file"
+                                    accept=".csv,.txt"
+                                    onChange={(e) => imp.setData('file', e.target.files?.[0] ?? null)}
+                                />
+                            </div>
+                            <div className="grid gap-1.5">
+                                <Label htmlFor="import_industry">Branża (wspólna)</Label>
+                                <Input id="import_industry" value={imp.data.industry} onChange={(e) => imp.setData('industry', e.target.value)} />
+                            </div>
+                            <div className="grid gap-1.5">
+                                <Label htmlFor="import_city">Miasto (wspólne)</Label>
+                                <Input id="import_city" value={imp.data.city} onChange={(e) => imp.setData('city', e.target.value)} />
+                            </div>
+                            <Button type="submit" variant="outline" disabled={imp.processing || (!imp.data.list.trim() && !imp.data.file)}>
+                                <Upload className="size-4" /> Importuj
+                            </Button>
+                        </div>
+                        <InputError message={imp.errors.list ?? imp.errors.file} />
+                    </form>
+                </Section>
 
                 <Section
                     title="Firmy"
