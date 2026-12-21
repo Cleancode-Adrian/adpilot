@@ -13,10 +13,10 @@ class Client extends Model
     protected $fillable = [
         'agency_id', 'name', 'website_url', 'has_ads', 'has_care', 'has_general', 'admin_url', 'contact_name', 'contact_phone', 'industry', 'goal', 'lead_events', 'currency', 'target_roas', 'target_cpa',
         'monthly_budget', 'daily_budget', 'contact_email',
-        'billing_name', 'tax_id', 'billing_street', 'billing_post_code', 'billing_city', 'billing_email', 'auto_send_reports', 'work_report_mode', 'notes', 'is_demo', 'archived_at',
+        'billing_name', 'tax_id', 'billing_street', 'billing_post_code', 'billing_city', 'billing_email', 'auto_send_reports', 'work_report_mode', 'notes', 'is_demo', 'archived_at', 'visual_urls',
     ];
 
-    protected $hidden = ['report_token', 'request_token'];
+    protected $hidden = ['report_token', 'request_token', 'portal_token'];
 
     protected function casts(): array
     {
@@ -32,6 +32,7 @@ class Client extends Model
             'is_demo' => 'boolean',
             'archived_at' => 'datetime',
             'lead_events' => 'array',
+            'visual_urls' => 'array',
         ];
     }
 
@@ -50,6 +51,21 @@ class Client extends Model
         }
 
         return route('public.request', $this->request_token);
+    }
+
+    /** Strona klienta pod jednym linkiem: stan strony, prace, raporty, zgłoszenia (token tworzony przy pierwszym użyciu). */
+    public function portalUrl(): string
+    {
+        if (! $this->portal_token) {
+            $this->forceFill(['portal_token' => Str::random(40)])->saveQuietly();
+        }
+
+        return route('public.portal', $this->portal_token);
+    }
+
+    public function visualChecks(): HasMany
+    {
+        return $this->hasMany(VisualCheck::class);
     }
 
     /** Domyślne zdarzenia GA4 traktowane jako lead (rekomendowane nazwy Google + popularne własne). */

@@ -89,7 +89,7 @@ class LeadAutopilot
             }
             try {
                 if (! $lead->message_body) {
-                    $draft = $this->message->draft($lead, $variant);
+                    $draft = (LeadAiWriter::autoEnabled() ? app(LeadAiWriter::class)->write($lead->load('audit'), $variant) : null) ?? $this->message->draft($lead, $variant);
                     $lead->update(['message_subject' => $draft['subject'], 'message_body' => $draft['body']]);
                 }
                 $this->mailer->send($lead, true);
@@ -108,7 +108,7 @@ class LeadAutopilot
     {
         $techs = self::techs();
 
-        return Lead::where('status', 'new')->where('opted_out', false)->whereNotNull('email')->whereNotNull('score')->where('score', '>=', $minScore)
+        return Lead::where('status', 'new')->where('opted_out', false)->whereNull('consent_at')->whereNotNull('email')->whereNotNull('score')->where('score', '>=', $minScore)
             ->when($techs, fn ($q) => $q->whereIn('tech', $techs))
             ->orderByDesc('score')->orderBy('id');
     }

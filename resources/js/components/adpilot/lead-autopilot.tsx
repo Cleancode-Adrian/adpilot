@@ -12,6 +12,7 @@ export interface LeadAuto {
     variant: string;
     min_score: number;
     techs: string[];
+    ai: boolean;
     from: string | null;
     dedicated_mail: boolean;
     sent_auto_today: number;
@@ -43,6 +44,7 @@ export function LeadAutopilot({
     techs,
     inboxReady,
     ceidgReady,
+    aiReady,
 }: {
     auto: LeadAuto;
     campaigns: LeadCampaign[];
@@ -52,8 +54,9 @@ export function LeadAutopilot({
     techs: Record<string, string>;
     inboxReady: boolean;
     ceidgReady: boolean;
+    aiReady: boolean;
 }) {
-    const form = useForm({ enabled: auto.enabled, daily_limit: dailyLimit, variant: auto.variant, min_score: auto.min_score, techs: auto.techs });
+    const form = useForm({ enabled: auto.enabled, daily_limit: dailyLimit, variant: auto.variant, min_score: auto.min_score, techs: auto.techs, ai: auto.ai });
     const toggleTech = (key: string) =>
         form.setData('techs', form.data.techs.includes(key) ? form.data.techs.filter((t) => t !== key) : [...form.data.techs, key]);
     const camp = useForm({ source: 'places', industry: '', city: '', pkd: '', months: '' });
@@ -126,6 +129,17 @@ export function LeadAutopilot({
                         </div>
                         <p className="text-muted-foreground text-xs">Nic nie zaznaczone = wszystkie firmy, niezależnie od technologii.</p>
                     </fieldset>
+                    {aiReady && (
+                        <label className="inline-flex items-start gap-2 text-sm">
+                            <input type="checkbox" className="mt-1" checked={form.data.ai} onChange={(e) => form.setData('ai', e.target.checked)} />
+                            <span>
+                                Wiadomości automatu pisze AI (Claude)
+                                <span className="text-muted-foreground block text-xs">
+                                    Każda wiadomość to jedno płatne zapytanie do API. Gdy AI nie odpowie albo firma nie ma audytu, idzie zwykły szablon.
+                                </span>
+                            </span>
+                        </label>
+                    )}
                     <InputError message={form.errors.daily_limit ?? form.errors.min_score} />
                     <div>
                         <Button variant="outline" size="sm" disabled={form.processing} onClick={() => save(auto.enabled)}>

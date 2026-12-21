@@ -108,7 +108,7 @@ class BrowserConsentCheck
         return ['tools' => $tools, 'banner' => $data['banner'] ?? null, 'cookies' => $cookieNames];
     }
 
-    private function chrome(): ?string
+    public function chrome(): ?string
     {
         if ($path = config('adpilot.browser_check.chrome')) {
             return is_file($path) ? $path : null;

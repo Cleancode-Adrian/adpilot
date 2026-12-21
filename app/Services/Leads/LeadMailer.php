@@ -32,7 +32,8 @@ class LeadMailer
 
     public static function sentToday(): int
     {
-        return Lead::where('contacted_at', '>=', now()->startOfDay())->count();
+        // raporty wysłane na prośbę z formularza nie zużywają limitu pierwszych wiadomości
+        return Lead::where('contacted_at', '>=', now()->startOfDay())->whereNull('consent_at')->count();
     }
 
     public static function validAddress(?string $email): bool

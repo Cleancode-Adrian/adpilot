@@ -12,6 +12,11 @@ interface Automation {
     requests_from_mail: boolean;
     weekly_summary: boolean;
     inbox_ready: boolean;
+    public_audit: boolean;
+    public_audit_url: string;
+    visual_check: boolean;
+    visual_threshold: number;
+    visual_ready: boolean;
 }
 
 /** Włączniki automatyzacji – każda domyślnie wyłączona, zapis od razu po kliknięciu. */
@@ -20,13 +25,16 @@ function AutomationSection({ automation }: { automation: Automation }) {
         care_auto_check: automation.care_auto_check,
         requests_from_mail: automation.requests_from_mail,
         weekly_summary: automation.weekly_summary,
+        public_audit: automation.public_audit,
+        visual_check: automation.visual_check,
     });
-    const toggle = (key: 'care_auto_check' | 'requests_from_mail' | 'weekly_summary', value: boolean) => {
+    type Key = 'care_auto_check' | 'requests_from_mail' | 'weekly_summary' | 'public_audit' | 'visual_check';
+    const toggle = (key: Key, value: boolean) => {
         form.setData(key, value);
         form.transform((d) => ({ ...d, [key]: value }));
         form.post('/admin/automation', { preserveScroll: true });
     };
-    const row = (key: 'care_auto_check' | 'requests_from_mail' | 'weekly_summary', title: string, text: string) => (
+    const row = (key: Key, title: string, text: string) => (
         <label className="flex items-start gap-3">
             <input
                 type="checkbox"
@@ -59,6 +67,16 @@ function AutomationSection({ automation }: { automation: Automation }) {
                         'weekly_summary',
                         'Podsumowanie tygodnia',
                         'W poniedziałek o 7:30 e-mail do administratorów: czas pracy na klientów, zaległe zadania, leady, faktury w tym tygodniu.',
+                    )}
+                    {row(
+                        'public_audit',
+                        'Formularz „bezpłatny audyt strony”',
+                        `Publiczna strona ${automation.public_audit_url}: firma podaje adres i e-mail, zaznacza zgodę na kontakt, dostaje raport mailem, a u Ciebie pojawia się lead ze zgodą. Najwyżej 30 zgłoszeń dziennie, audyt bez przeglądu AI.`,
+                    )}
+                    {row(
+                        'visual_check',
+                        'Kontrola wyglądu stron',
+                        `Codziennie o 6:30 zrzut strony głównej (i podstron wskazanych w zakładce Strona) u klientów z opieką i porównanie z zaakceptowanym wzorem. Zmiana powyżej ${automation.visual_threshold}% obrazu trafia na „Dziś” i mailem.${automation.visual_ready ? '' : ' Wymaga Chrome na serwerze i BROWSER_CHECK=true w pliku .env – bez tego nic się nie wykona.'}`,
                     )}
                 </div>
             </Section>

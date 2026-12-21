@@ -76,6 +76,28 @@ Artisan::command('care:auto-check', function (\App\Services\Care\CareAutoCheck $
     $this->line("Uzupełnione punkty checklist: $n");
 })->purpose('Automatycznie sprawdza punkty checklist dzisiejszych zadań (dostępność, SSL, mapa strony, czas odpowiedzi)');
 
+Artisan::command('visual:check {--client= : tylko ten klient (ID)} {--force : także gdy kontrola wyglądu jest wyłączona}', function (\App\Services\Monitoring\VisualChecker $checker) {
+    if (! $this->option('force') && ! \App\Services\Monitoring\VisualChecker::enabled()) {
+        $this->line('Pominięto: kontrola wyglądu wyłączona.');
+
+        return;
+    }
+    if (! $checker->available()) {
+        $this->line('Pominięto: brak Chrome na serwerze albo BROWSER_CHECK=false.');
+
+        return;
+    }
+    $sum = ['checked' => 0, 'changed' => 0, 'errors' => 0];
+    $clients = \App\Models\Client::active()->where('is_demo', false)->where('has_care', true)
+        ->when($this->option('client'), fn ($q, $id) => $q->whereKey($id))->get();
+    foreach ($clients as $client) {
+        foreach ($checker->check($client) as $k => $v) {
+            $sum[$k] += $v;
+        }
+    }
+    $this->line("Sprawdzone podstrony: {$sum['checked']} · zmieniony wygląd: {$sum['changed']} · nieudane zrzuty: {$sum['errors']}");
+})->purpose('Robi zrzuty stron klientów z opieką i porównuje je z zaakceptowanym wzorem');
+
 Artisan::command('reports:work-auto {--force : utwórz teraz, nie czekając na ostatni dzień roboczy}', function (\App\Services\Reports\WorkReportAutomation $auto) {
     $r = $auto->run(null, (bool) $this->option('force'));
     $this->line(isset($r['skipped']) ? 'Pominięto: '.$r['skipped'] : "Utworzone raporty z prac: {$r['created']} · wysłane klientom: {$r['sent']}");
@@ -260,6 +282,7 @@ Schedule::call(fn () => Client::active()->where('has_ads', false)->where('is_dem
 Schedule::command('leads:autopilot')->weekdays()->hourlyAt(20)->between('9:00', '15:30')->name('adpilot-leads-autopilot')->withoutOverlapping();
 Schedule::command('leads:inbox')->everyThirtyMinutes()->between('7:00', '20:00')->when(fn () => LeadInbox::configured())->name('adpilot-leads-inbox')->withoutOverlapping();
 Schedule::command('care:auto-check')->dailyAt('07:00')->name('adpilot-care-auto-check')->withoutOverlapping();
+Schedule::command('visual:check')->dailyAt('06:30')->name('adpilot-visual-check')->withoutOverlapping();
 Schedule::command('reports:work-auto')->weekdays()->dailyAt('16:00')->name('adpilot-work-reports');
 Schedule::command('adpilot:weekly')->weeklyOn(1, '07:30')->name('adpilot-weekly');
 Schedule::command('adpilot:digest')->dailyAt('08:00');

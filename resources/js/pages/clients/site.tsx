@@ -1,4 +1,5 @@
 import { EmptyState, Section } from '@/components/adpilot/ui';
+import { VisualChecks, type VisualProps } from '@/components/adpilot/visual-checks';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import ClientLayout from '@/layouts/client-layout';
@@ -307,6 +308,7 @@ export default function Site({
     audit,
     comparison,
     history,
+    visual,
     public_url,
     pdf_url,
 }: {
@@ -316,6 +318,7 @@ export default function Site({
     audit: Audit | null;
     comparison: { previous_score: number | null; previous_date: string; fixed: string[]; new: string[] } | null;
     history: { id: number; status: string; score: number | null; pages_crawled: number; created_at: string }[];
+    visual: VisualProps;
     public_url: string | null;
     pdf_url: string | null;
 }) {
@@ -333,6 +336,8 @@ export default function Site({
     return (
         <ClientLayout client={client} title="Strona">
             <MonitorSection client={client} monitor={monitor} incidents={incidents} />
+
+            <VisualChecks clientId={client.id} visual={visual} />
 
             <Section
                 title="Audyt strony – SEO i technika"

@@ -5,13 +5,15 @@ import { Button } from '@/components/ui/button';
 import AppLayout from '@/layouts/app-layout';
 import { dateTime, num } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import { Head, Link, router } from '@inertiajs/react';
+import { type SharedData } from '@/types';
+import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
     AlertOctagon,
     AlertTriangle,
     CheckCircle2,
     Download,
     ExternalLink,
+    FileSignature,
     Info,
     RefreshCw,
     Sparkles,
@@ -112,6 +114,7 @@ export default function AuditShow({
     batch?: { id: number; name: string } | null;
     has_ai?: boolean;
 }) {
+    const isAdmin = !!usePage<SharedData>().props.admin;
     const running = audit.status === 'pending' || audit.status === 'running';
     useEffect(() => {
         if (!running) return;
@@ -175,6 +178,18 @@ export default function AuditShow({
                         {!audit.client && audit.status === 'done' && (
                             <Button onClick={() => router.post(`/audits/${audit.id}/convert`)}>
                                 <UserPlus className="size-4" /> Utwórz klienta
+                            </Button>
+                        )}
+                        {isAdmin && audit.status === 'done' && !batch && (
+                            <Button
+                                variant="outline"
+                                title="Pozycje oferty biorą się z błędów w raporcie + opieka pod technologię strony. Czas i ceny poprawisz w edytorze."
+                                onClick={() =>
+                                    confirm(audit.client ? 'Utworzyć ofertę z wyników audytu?' : 'Utworzyć ofertę z wyników audytu? Powstanie też karta klienta (oferta jej wymaga).') &&
+                                    router.post(`/audits/${audit.id}/quote`)
+                                }
+                            >
+                                <FileSignature className="size-4" /> Oferta z audytu
                             </Button>
                         )}
                         {!running && (

@@ -7,10 +7,10 @@ import { date } from '@/lib/format';
 import { type SharedData } from '@/types';
 import { type CareTask } from '@/types/adpilot';
 import { Head, Link, usePage } from '@inertiajs/react';
-import { AlarmClock, BarChart3, CheckCircle2, Globe, Inbox, Lock, PlusCircle, ShieldAlert, Wallet } from 'lucide-react';
+import { AlarmClock, BarChart3, CheckCircle2, Globe, Inbox, Lock, PlusCircle, ShieldAlert, Wallet, ScanEye } from 'lucide-react';
 
 interface Urgent {
-    kind: 'down' | 'ssl' | 'wp' | 'ads';
+    kind: 'down' | 'ssl' | 'wp' | 'ads' | 'visual';
     client: { id: number; name: string };
     text: string;
     url: string;
@@ -21,7 +21,7 @@ interface Money {
     renewals: { id: number; name: string; client: string; client_id: number; next_date: string; days_left: number | null }[];
 }
 
-const URGENT_ICON = { down: ShieldAlert, ssl: Lock, wp: ShieldAlert, ads: BarChart3 };
+const URGENT_ICON = { down: ShieldAlert, ssl: Lock, wp: ShieldAlert, ads: BarChart3, visual: ScanEye };
 
 function greeting() {
     const h = new Date().getHours();

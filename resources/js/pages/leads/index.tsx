@@ -1,4 +1,5 @@
 import { type LeadAuto, LeadAutopilot, type LeadCampaign } from '@/components/adpilot/lead-autopilot';
+import { CopyLink } from '@/components/adpilot/copy-link';
 import { EmptyState, NativeSelect, Section } from '@/components/adpilot/ui';
 import InputError from '@/components/input-error';
 import { Button } from '@/components/ui/button';
@@ -7,11 +8,13 @@ import { Label } from '@/components/ui/label';
 import AppLayout from '@/layouts/app-layout';
 import { dateTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
+import { type SharedData } from '@/types';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import {
     ChevronDown,
     ExternalLink,
     Eye,
+    FileSignature,
     Mail,
     MapPin,
     Phone,
@@ -19,6 +22,7 @@ import {
     ScanSearch,
     Search,
     Send,
+    Sparkles,
     Star,
     Trash2,
     Upload,
@@ -55,6 +59,8 @@ interface Lead {
     replied_at: string | null;
     reply_excerpt: string | null;
     opted_out: boolean;
+    contact_name: string | null;
+    consent_at: string | null;
     audit: { id: number; status: 'pending' | 'running' | 'done' | 'failed'; score: number | null; url: string | null } | null;
 }
 
@@ -88,11 +94,15 @@ function LeadRow({
     statuses,
     variants,
     techs,
+    aiReady,
+    carePlans,
 }: {
     lead: Lead;
     statuses: Record<string, string>;
     variants: Record<string, string>;
     techs: Record<string, string>;
+    aiReady: boolean;
+    carePlans: Record<string, string>;
 }) {
     const [open, setOpen] = useState(false);
     const [subject, setSubject] = useState(lead.message_subject ?? '');
@@ -101,6 +111,19 @@ function LeadRow({
     const [notes, setNotes] = useState(lead.notes ?? '');
     const [variant, setVariant] = useState(Object.keys(variants)[0]);
     const errors = usePage().props.errors as Record<string, string>;
+    const isAdmin = !!usePage<SharedData>().props.admin;
+    const [plan, setPlan] = useState(lead.tech && carePlans[lead.tech] ? lead.tech : '');
+    const audited = lead.audit?.status === 'done';
+    // nowy szkic (szablon albo AI) – po odpowiedzi serwera podmienia treść w edytorze
+    const draft = (path: 'message' | 'reply-draft', data: Record<string, string | boolean>) =>
+        router.post(`/leads/${lead.id}/${path}`, data, {
+            preserveScroll: true,
+            onSuccess: (page) => {
+                const fresh = (page.props.leads as Lead[]).find((l) => l.id === lead.id);
+                setSubject(fresh?.message_subject ?? '');
+                setBody(fresh?.message_body ?? '');
+            },
+        });
     const patch = (data: Record<string, string | null>) => router.patch(`/leads/${lead.id}`, data, { preserveScroll: true, preserveState: true });
     const post = (path: string, data: Record<string, string> = {}, onSuccess?: () => void) =>
         router.post(`/leads/${lead.id}/${path}`, data, { preserveScroll: true, onSuccess });
@@ -131,6 +154,14 @@ function LeadRow({
                     {lead.report_viewed_at && (
                         <span className="inline-flex items-center gap-1 rounded-full border border-[#2a78d6]/40 bg-[#2a78d6]/10 px-2 py-0.5 text-xs font-medium text-[#1f5fae] dark:text-[#7db3f0]">
                             <Eye className="size-3" /> otworzył raport{lead.report_views > 1 ? ` ×${lead.report_views}` : ''}
+                        </span>
+                    )}
+                    {lead.consent_at && (
+                        <span
+                            className="inline-flex items-center gap-1 rounded-full border border-[#1f7a4d]/40 bg-[#1f7a4d]/10 px-2 py-0.5 text-xs font-medium text-[#1f7a4d] dark:text-[#6fcf9b]"
+                            title={`Zgoda na kontakt z formularza audytu: ${dateTime(lead.consent_at)}`}
+                        >
+                            sam poprosił o audyt
                         </span>
                     )}
                     {lead.opted_out && <span className="text-xs font-medium text-[#b42f2f] dark:text-[#f08080]">prosi o brak kontaktu</span>}
@@ -195,24 +226,20 @@ function LeadRow({
                                 <Button
                                     variant="outline"
                                     size="sm"
-                                    onClick={() =>
-                                        (!body || confirm('Zastąpić obecną treść nowym szkicem?')) &&
-                                        router.post(
-                                            `/leads/${lead.id}/message`,
-                                            { variant },
-                                            {
-                                                preserveScroll: true,
-                                                onSuccess: (page) => {
-                                                    const fresh = (page.props.leads as Lead[]).find((l) => l.id === lead.id);
-                                                    setSubject(fresh?.message_subject ?? '');
-                                                    setBody(fresh?.message_body ?? '');
-                                                },
-                                            },
-                                        )
-                                    }
+                                    onClick={() => (!body || confirm('Zastąpić obecną treść nowym szkicem?')) && draft('message', { variant })}
                                 >
                                     Przygotuj
                                 </Button>
+                                {aiReady && audited && (
+                                    <Button
+                                        variant="outline"
+                                        size="sm"
+                                        title="Claude pisze wiadomość pod tę firmę na podstawie audytu (płatne zapytanie do API). Link, zdanie o rezygnacji i podpis dodaje panel."
+                                        onClick={() => (!body || confirm('Zastąpić obecną treść wiadomością napisaną przez AI?')) && draft('message', { variant, ai: true })}
+                                    >
+                                        <Sparkles className="size-4" /> Napisz z AI
+                                    </Button>
+                                )}
                             </div>
                         </div>
                     </div>
@@ -281,24 +308,20 @@ function LeadRow({
                                     <Button
                                         variant="outline"
                                         size="sm"
-                                        onClick={() =>
-                                            (!body || confirm('Zastąpić treść w edytorze odpowiedzią z raportem?')) &&
-                                            router.post(
-                                                `/leads/${lead.id}/reply-draft`,
-                                                {},
-                                                {
-                                                    preserveScroll: true,
-                                                    onSuccess: (page) => {
-                                                        const fresh = (page.props.leads as Lead[]).find((l) => l.id === lead.id);
-                                                        setSubject(fresh?.message_subject ?? '');
-                                                        setBody(fresh?.message_body ?? '');
-                                                    },
-                                                },
-                                            )
-                                        }
+                                        onClick={() => (!body || confirm('Zastąpić treść w edytorze odpowiedzią z raportem?')) && draft('reply-draft', {})}
                                     >
                                         Przygotuj odpowiedź z raportem
                                     </Button>
+                                    {aiReady && (
+                                        <Button
+                                            variant="outline"
+                                            size="sm"
+                                            title="Claude pisze odpowiedź z odniesieniem do tego, co napisała firma (płatne zapytanie do API)."
+                                            onClick={() => (!body || confirm('Zastąpić treść w edytorze odpowiedzią napisaną przez AI?')) && draft('reply-draft', { ai: true })}
+                                        >
+                                            <Sparkles className="size-4" /> Odpowiedź z AI
+                                        </Button>
+                                    )}
                                     <Button
                                         size="sm"
                                         disabled={!email || !body}
@@ -309,13 +332,39 @@ function LeadRow({
                                 </>
                             )}
                             {(lead.status === 'replied' || lead.status === 'contacted' || lead.status === 'won') && !lead.client_id && (
+                                <span className="inline-flex items-center gap-1.5">
+                                    <NativeSelect value={plan} onChange={(e) => setPlan(e.target.value)} aria-label="Plan opieki dla nowego klienta" className="h-8 text-xs">
+                                        <option value="">bez planu opieki</option>
+                                        {Object.entries(carePlans).map(([k, v]) => (
+                                            <option key={k} value={k}>
+                                                plan: {v}
+                                            </option>
+                                        ))}
+                                    </NativeSelect>
+                                    <Button
+                                        variant="outline"
+                                        size="sm"
+                                        onClick={() =>
+                                            confirm(`Utworzyć kartę klienta „${lead.name}”${plan ? ` z planem opieki „${carePlans[plan]}”` : ''}?`) &&
+                                            post('convert', plan ? { plan } : {})
+                                        }
+                                        title="Tworzy klienta z danymi firmy, przypina audyt i – jeśli wybrano – dodaje gotowy plan opieki z checklistami"
+                                    >
+                                        <UserPlus className="size-4" /> Został klientem – utwórz kartę
+                                    </Button>
+                                </span>
+                            )}
+                            {isAdmin && audited && lead.status !== 'new' && lead.status !== 'lost' && (
                                 <Button
                                     variant="outline"
                                     size="sm"
-                                    onClick={() => confirm(`Utworzyć kartę klienta „${lead.name}”?`) && post('convert')}
-                                    title="Tworzy klienta z danymi firmy i przypina do niego audyt"
+                                    onClick={() =>
+                                        confirm(lead.client_id ? 'Utworzyć ofertę z wyników audytu?' : 'Utworzyć ofertę z wyników audytu? Firma dostanie kartę klienta (oferta jej wymaga).') &&
+                                        post('quote')
+                                    }
+                                    title="Pozycje oferty biorą się z błędów w raporcie + opieka pod technologię strony. Czas i ceny poprawisz w edytorze."
                                 >
-                                    <UserPlus className="size-4" /> Został klientem – utwórz kartę
+                                    <FileSignature className="size-4" /> Oferta z audytu
                                 </Button>
                             )}
                             {lead.client_id && (
@@ -376,6 +425,9 @@ export default function LeadsIndex({
     techs,
     techCounts,
     inboxReady,
+    aiReady,
+    carePlans,
+    publicAudit,
 }: {
     leads: Lead[];
     status: string;
@@ -393,6 +445,9 @@ export default function LeadsIndex({
     techs: Record<string, string>;
     techCounts: Record<string, number>;
     inboxReady: boolean;
+    aiReady: boolean;
+    carePlans: Record<string, string>;
+    publicAudit: { enabled: boolean; url: string };
 }) {
     const search = useForm({ industry: '', city: '', pages: 1 });
     const add = useForm({ name: '', website_url: '', email: '', phone: '', industry: '', city: '' });
@@ -424,7 +479,30 @@ export default function LeadsIndex({
                     techs={techs}
                     inboxReady={inboxReady}
                     ceidgReady={ceidgReady}
+                    aiReady={aiReady}
                 />
+
+                <Section
+                    title="Formularz „bezpłatny audyt strony”"
+                    description="Firma sama podaje adres strony i e-mail, zaznacza zgodę na kontakt i dostaje raport mailem. U Ciebie pojawia się lead ze zgodą – bez wysyłki „na zimno”."
+                >
+                    {publicAudit.enabled ? (
+                        <div className="grid gap-1.5">
+                            <CopyLink url={publicAudit.url} />
+                            <p className="text-muted-foreground text-xs">
+                                Wstaw ten link na swojej stronie, w stopce maila i w wizytówce Google. Zgłoszenia mają na liście znaczek „sam poprosił o audyt”.
+                            </p>
+                        </div>
+                    ) : (
+                        <p className="text-muted-foreground text-sm">
+                            Formularz jest wyłączony. Włączysz go w{' '}
+                            <Link href="/admin/settings" className="underline underline-offset-2">
+                                Ustawienia agencji → Automatyzacje
+                            </Link>
+                            .
+                        </p>
+                    )}
+                </Section>
 
                 <div className="grid gap-4 lg:grid-cols-2">
                     <Section
@@ -680,7 +758,7 @@ export default function LeadsIndex({
                     ) : (
                         <ul className="grid gap-2">
                             {leads.map((l) => (
-                                <LeadRow key={l.id} lead={l} statuses={statuses} variants={variants} techs={techs} />
+                                <LeadRow key={l.id} lead={l} statuses={statuses} variants={variants} techs={techs} aiReady={aiReady} carePlans={carePlans} />
                             ))}
                         </ul>
                     )}

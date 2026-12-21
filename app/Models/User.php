@@ -40,7 +40,18 @@ class User extends Authenticatable
         'two_factor_secret',
         'two_factor_recovery_codes',
         'two_factor_last_step',
+        'calendar_token',
     ];
+
+    /** Adres kalendarza zadań do subskrypcji (token tworzony przy pierwszym użyciu). */
+    public function calendarUrl(): string
+    {
+        if (! $this->calendar_token) {
+            $this->forceFill(['calendar_token' => Str::random(40)])->saveQuietly();
+        }
+
+        return route('calendar.feed', $this->calendar_token);
+    }
 
     protected $appends = ['two_factor_enabled'];
 

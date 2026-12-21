@@ -46,6 +46,7 @@ return [
         'api_key' => env('ANTHROPIC_API_KEY'),
         'model' => env('ADPILOT_AI_MODEL', 'claude-opus-5-5'),
         'effort' => env('ADPILOT_AI_EFFORT', 'medium'),
+        'lead_model' => env('ADPILOT_LEAD_AI_MODEL'), // wiadomości do firm (leady); puste = ten sam model co wyżej
         'audit_effort' => env('ADPILOT_AUDIT_AI_EFFORT', 'high'), // przegląd treści w audycie strony – dokładność ważniejsza niż czas
         'batch_audit_effort' => env('ADPILOT_BATCH_AUDIT_AI_EFFORT', 'medium'), // audyt zbiorczy: wiele stron naraz – niższy koszt na stronę (low | medium | high)
         'batch_audit_model' => env('ADPILOT_BATCH_AUDIT_AI_MODEL', 'claude-sonnet-5-5'), // audyt zbiorczy: tańszy model; puste = ten sam co wyżej

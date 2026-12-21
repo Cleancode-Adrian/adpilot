@@ -205,6 +205,7 @@ class ClientController extends Controller
             ...$client->only(['id', 'agency_id', 'name', 'website_url', 'has_ads', 'has_care', 'has_general', 'admin_url', 'contact_name', 'contact_phone', 'industry', 'goal', 'lead_events', 'currency', 'target_roas', 'target_cpa', 'monthly_budget', 'daily_budget', 'contact_email', 'auto_send_reports', 'work_report_mode', 'notes', 'is_demo', 'archived_at']),
             'agency' => $client->agency?->only(['id', 'name', 'white_label']),
             'request_url' => $client->requestUrl(),
+            'portal_url' => $client->portalUrl(),
             'billing' => $client->only(['billing_name', 'tax_id', 'billing_street', 'billing_post_code', 'billing_city', 'billing_email']),
             'open_count' => $client->recommendations()->open()->count(),
             'integrations' => $client->integrations->map->only(['id', 'provider', 'status', 'settings', 'last_synced_at', 'last_error']),

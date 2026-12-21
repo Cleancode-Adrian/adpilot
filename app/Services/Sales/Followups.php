@@ -59,6 +59,8 @@ class Followups
                 'contact' => array_filter(['email' => $l->email, 'phone' => $l->phone]),
                 'since' => $l->replied_at ?? $l->contacted_at ?? $l->updated_at,
                 'hint' => match (true) {
+                    $l->consent_at && ! $l->replied_at && ! $l->contacted_at => 'Poprosił(a) o audyt w formularzu, ale raportu nie udało się wysłać – skontaktuj się ręcznie.',
+                    $l->consent_at && ! $l->replied_at => 'Sam(a) poprosił(a) o audyt w formularzu'.($l->report_viewed_at ? ' i otworzył(a) raport' : '').' – zadzwoń.',
                     $l->status === 'replied' => 'Odpowiedź: „'.mb_strimwidth(preg_replace('/\s+/', ' ', (string) $l->reply_excerpt), 0, 140, '…').'”',
                     (bool) $l->report_viewed_at => 'Firma otworzyła raport'.($l->report_views > 1 ? " {$l->report_views} razy" : '').' – zadzwoń.',
                     ! $l->email => 'Brak działającego adresu e-mail – zadzwoń.',

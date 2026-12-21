@@ -16,6 +16,7 @@ export interface ClientProps {
     agency_id: number | null;
     agency: { id: number; name: string; white_label: boolean } | null;
     request_url: string;
+    portal_url: string;
     billing: {
         billing_name: string | null;
         tax_id: string | null;

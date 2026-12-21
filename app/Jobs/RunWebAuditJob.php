@@ -39,7 +39,11 @@ class RunWebAuditJob implements ShouldQueue
     private function refreshLead(): void
     {
         $lead = Lead::where('web_audit_id', $this->audit->id)->first();
-        $lead && app(LeadScorer::class)->refresh($lead->load('audit'));
+        if ($lead) {
+            app(LeadScorer::class)->refresh($lead->load('audit'));
+            // lead z formularza „darmowy audyt”: raport do osoby, która o niego poprosiła
+            app(\App\Services\Leads\PublicAuditForm::class)->deliver($lead->fresh());
+        }
     }
 
     /** Audyt z listy zbiorczej: zapisz skrót wyniku przy pozycji i uruchom następną stronę. */

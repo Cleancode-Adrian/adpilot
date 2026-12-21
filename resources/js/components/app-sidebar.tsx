@@ -7,6 +7,7 @@ import {
     Activity,
     BarChart3,
     Building2,
+    CalendarDays,
     FileSignature,
     Handshake,
     Inbox,
@@ -26,7 +27,9 @@ export function AppSidebar() {
     const { admin, care_due, wp_alerts, sites_down, requests_new, leads_hot } = usePage<SharedData>().props;
 
     // Menu w grupach wg rodzaju pracy: start → praca dla klientów → sprzedaż → finanse → reklamy → administracja
-    const start: NavItem[] = [{ title: 'Dziś', url: '/today', icon: Sun, badge: (sites_down ?? 0) + (requests_new ?? 0) }];
+    const start: NavItem[] = [{ title: 'Dziś', url: '/today', icon: Sun, badge: (sites_down ?? 0) + (requests_new ?? 0) },
+        { title: 'Tydzień', url: '/week', icon: CalendarDays },
+    ];
     const work: NavItem[] = [
         { title: 'Klienci', url: '/clients', icon: Building2, badge: wp_alerts },
         { title: 'Agencje', url: '/agencies', icon: Handshake },

@@ -32,6 +32,10 @@ class TodayController extends Controller
                     $urgent->push(['kind' => 'ssl', 'client' => $m->client->only(['id', 'name']), 'text' => $d < 0 ? 'Certyfikat SSL wygasł' : "Certyfikat SSL wygasa za {$d} dni", 'url' => "/clients/{$m->client_id}/site"]);
                 }
             });
+        \App\Models\VisualCheck::where('status', 'changed')->whereHas('client', $active)->with('client:id,name')->get()->groupBy('client_id')
+            ->each(fn ($g) => $urgent->push(['kind' => 'visual', 'client' => $g->first()->client->only(['id', 'name']),
+                'text' => 'Wygląd strony się zmienił ('.$g->count().' '.($g->count() === 1 ? 'podstrona' : 'podstrony').', do '.number_format((float) $g->max('diff'), 0).'% obrazu) – porównaj zrzuty',
+                'url' => "/clients/{$g->first()->client_id}/site"]));
         WpEvent::alerts()->where('severity', 'critical')->whereHas('client', $active)->with('client:id,name')->get()->groupBy('client_id')
             ->each(fn ($g) => $urgent->push(['kind' => 'wp', 'client' => $g->first()->client->only(['id', 'name']),
                 'text' => 'WordPress: '.$g->count().' krytycznych zdarzeń do sprawdzenia', 'url' => "/clients/{$g->first()->client_id}/wordpress"]));

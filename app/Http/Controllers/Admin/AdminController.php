@@ -63,6 +63,11 @@ class AdminController extends Controller
                 'care_auto_check' => (bool) Setting::get('care_auto_check', false),
                 'requests_from_mail' => (bool) Setting::get('requests_from_mail', false),
                 'weekly_summary' => (bool) Setting::get('weekly_summary', false),
+                'public_audit' => (bool) Setting::get('public_audit', false),
+                'public_audit_url' => route('public.free-audit'),
+                'visual_check' => (bool) Setting::get('visual_check', false),
+                'visual_threshold' => (int) \App\Services\Monitoring\VisualChecker::threshold(),
+                'visual_ready' => app(\App\Services\Monitoring\VisualChecker::class)->available(),
                 'inbox_ready' => \App\Services\Leads\LeadInbox::configured(),
             ]]);
     }
@@ -70,9 +75,12 @@ class AdminController extends Controller
     /** Włączniki automatyzacji – każda domyślnie wyłączona. */
     public function updateAutomation(Request $request)
     {
-        $data = $request->validate(['care_auto_check' => 'required|boolean', 'requests_from_mail' => 'required|boolean', 'weekly_summary' => 'required|boolean']);
+        $data = $request->validate(['care_auto_check' => 'required|boolean', 'requests_from_mail' => 'required|boolean', 'weekly_summary' => 'required|boolean',
+            'public_audit' => 'sometimes|boolean', 'visual_check' => 'sometimes|boolean', 'visual_threshold' => 'sometimes|integer|min:1|max:60']);
+        $threshold = $data['visual_threshold'] ?? null;
+        unset($data['visual_threshold']);
         $wasOn = (bool) Setting::get('requests_from_mail', false);
-        Setting::put(array_map(fn ($v) => $v ? '1' : '0', $data)
+        Setting::put(array_map(fn ($v) => $v ? '1' : '0', $data) + ($threshold ? ['visual_threshold' => (string) $threshold] : [])
             // zgłoszenia z maila: tylko wiadomości otrzymane od chwili włączenia
             + ($data['requests_from_mail'] && ! $wasOn ? ['requests_from_mail_since' => now()->toIso8601String()] : []));
 

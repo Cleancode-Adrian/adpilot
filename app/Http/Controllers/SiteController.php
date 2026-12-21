@@ -64,6 +64,7 @@ class SiteController extends Controller
                 'fixed' => collect($previous->issues)->whereNotIn('code', $codesNow)->pluck('title')->values(),
                 'new' => collect($audit->issues ?? [])->whereNotIn('code', $codesPrev)->pluck('title')->values(),
             ] : null,
+            'visual' => VisualController::props($client),
             'history' => $client->siteAudits()->latest('id')->limit(12)->get(['id', 'status', 'score', 'pages_crawled', 'created_at']),
             'public_url' => $audit?->status === 'done' ? route('public.site-audit', [$client->report_token, $audit]) : null,
             'pdf_url' => $audit?->status === 'done' ? route('public.site-audit.pdf', [$client->report_token, $audit]) : null,

@@ -65,6 +65,17 @@ class QuoteController extends Controller
         return redirect()->route('quotes.edit', $quote)->with('success', $tpl ? 'Oferta utworzona z szablonu – sprawdź ceny i opisy.' : 'Utworzono pustą ofertę.');
     }
 
+    /** Oferta z audytu strony: pozycje z błędów w raporcie + opieka pod technologię. */
+    public function fromAudit(\App\Models\WebAudit $audit, \App\Services\Quotes\QuoteFromAudit $builder)
+    {
+        abort_unless($audit->status === 'done', 422, 'Audyt nie jest jeszcze gotowy.');
+        $client = $audit->client ?? Client::create(['name' => $audit->name ?: $audit->host(), 'website_url' => $audit->url, 'contact_email' => $audit->email,
+            'currency' => 'PLN', 'has_general' => true]);
+        \App\Models\WebAudit::where('url', $audit->url)->whereNull('client_id')->update(['client_id' => $client->id]);
+
+        return redirect()->route('quotes.edit', $builder->create($client, $audit))->with('success', 'Oferta z audytu gotowa – sprawdź czas i ceny, to tylko punkt wyjścia.');
+    }
+
     public function edit(Quote $quote)
     {
         $quote->load('items', 'client:id,name,contact_email,contact_name');

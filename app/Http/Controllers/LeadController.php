@@ -9,7 +9,11 @@ use App\Models\LeadCampaign;
 use App\Models\Setting;
 use App\Models\WebAudit;
 use App\Services\Leads\CeidgSearch;
+use App\Services\Care\CareTechPlans;
+use App\Services\Leads\LeadAiWriter;
 use App\Services\Leads\LeadAutopilot;
+use App\Services\Leads\PublicAuditForm;
+use App\Services\Quotes\QuoteFromAudit;
 use App\Services\Leads\LeadInbox;
 use App\Services\Leads\LeadListImporter;
 use App\Services\Leads\LeadTech;
@@ -38,7 +42,7 @@ class LeadController extends Controller
             ->map(fn (Lead $l) => [
                 ...$l->only(['id', 'name', 'industry', 'city', 'address', 'phone', 'email', 'website_url', 'source', 'maps_url', 'rating', 'reviews', 'status',
                     'score', 'hooks', 'message_subject', 'message_body', 'notes', 'contacted_at', 'followup_at', 'report_viewed_at', 'report_views', 'client_id',
-                    'tech', 'platform', 'replied_at', 'reply_excerpt', 'opted_out']),
+                    'tech', 'platform', 'replied_at', 'reply_excerpt', 'opted_out', 'contact_name', 'consent_at']),
                 'audit' => $l->audit ? ['id' => $l->audit->id, 'status' => $l->audit->status, 'score' => $l->audit->score,
                     'url' => $l->audit->status === 'done' ? route('public.web-audit', $l->audit->token) : null] : null,
             ]);
@@ -50,6 +54,9 @@ class LeadController extends Controller
             'techs' => LeadTech::GROUPS,
             'techCounts' => Lead::when($status !== 'all', fn ($q) => $q->where('status', $status))->whereNotNull('tech')->selectRaw('tech, count(*) as n')->groupBy('tech')->pluck('n', 'tech'),
             'inboxReady' => LeadInbox::configured(),
+            'aiReady' => LeadAiWriter::available(),
+            'carePlans' => CareTechPlans::LABELS,
+            'publicAudit' => ['enabled' => PublicAuditForm::enabled(), 'url' => route('public.free-audit')],
             'counts' => Lead::selectRaw('status, count(*) as n')->groupBy('status')->pluck('n', 'status'),
             'statuses' => Lead::STATUSES,
             'variants' => LeadMessage::VARIANTS,
@@ -62,6 +69,7 @@ class LeadController extends Controller
                 'variant' => (string) Setting::get('leads_auto_variant', 'ask'),
                 'min_score' => (int) Setting::get('leads_auto_min_score', 30),
                 'techs' => LeadAutopilot::techs(),
+                'ai' => (bool) Setting::get('leads_ai_auto', false),
                 'from' => LeadMailer::from(),
                 'dedicated_mail' => LeadMailer::dedicated(),
                 'sent_auto_today' => Lead::where('sent_auto', true)->where('contacted_at', '>=', now()->startOfDay())->count(),
@@ -182,11 +190,14 @@ class LeadController extends Controller
     /** Nowy szkic wiadomości (nadpisuje obecny). */
     public function message(Request $request, Lead $lead, LeadMessage $message)
     {
-        $data = $request->validate(['variant' => ['required', Rule::in(array_keys(LeadMessage::VARIANTS))]]);
-        $draft = $message->draft($lead, $data['variant'], $request->user());
+        $data = $request->validate(['variant' => ['required', Rule::in(array_keys(LeadMessage::VARIANTS))], 'ai' => 'sometimes|boolean']);
+        $ai = ! empty($data['ai']) ? app(LeadAiWriter::class)->write($lead->load('audit'), $data['variant'], $request->user()) : null;
+        $draft = $ai ?? $message->draft($lead, $data['variant'], $request->user());
         $lead->update(['message_subject' => $draft['subject'], 'message_body' => $draft['body']]);
 
-        return back();
+        return ! empty($data['ai']) && ! $ai
+            ? back()->with('error', 'AI nie przygotowało wiadomości (brak klucza, ustaleń z audytu albo błąd połączenia) – wstawiłem szablon.')
+            : back();
     }
 
     /** Wysyłka pierwszej wiadomości – pojedynczo, po zatwierdzeniu treści, z dziennym limitem. */
@@ -217,10 +228,13 @@ class LeadController extends Controller
     /** Szkic odpowiedzi dla firmy, która odpisała (nadpisuje treść w edytorze). */
     public function replyDraft(Request $request, Lead $lead, LeadMessage $message)
     {
-        $draft = $message->reply($lead->load('audit'), $request->user());
+        $ai = $request->boolean('ai') ? app(LeadAiWriter::class)->write($lead->load('audit'), 'reply', $request->user()) : null;
+        $draft = $ai ?? $message->reply($lead->load('audit'), $request->user());
         $lead->update(['message_subject' => $draft['subject'], 'message_body' => $draft['body']]);
 
-        return back();
+        return $request->boolean('ai') && ! $ai
+            ? back()->with('error', 'AI nie przygotowało odpowiedzi – wstawiłem szablon.')
+            : back();
     }
 
     /** Wysyła odpowiedź firmie, która już odpisała. */
@@ -247,11 +261,12 @@ class LeadController extends Controller
         $data = $request->validate([
             'enabled' => 'required|boolean', 'daily_limit' => 'required|integer|min:1|max:40',
             'variant' => ['required', Rule::in(array_keys(LeadMessage::VARIANTS))], 'min_score' => 'required|integer|min:0|max:100',
-            'techs' => 'sometimes|array', 'techs.*' => [Rule::in(array_keys(LeadTech::GROUPS))],
+            'techs' => 'sometimes|array', 'techs.*' => [Rule::in(array_keys(LeadTech::GROUPS))], 'ai' => 'sometimes|boolean',
         ]);
         Setting::put(['leads_auto' => $data['enabled'] ? '1' : '0', 'leads_daily_limit' => (string) $data['daily_limit'],
             'leads_auto_variant' => $data['variant'], 'leads_auto_min_score' => (string) $data['min_score'],
-            'leads_auto_tech' => implode(',', $data['techs'] ?? LeadAutopilot::techs())]);
+            'leads_auto_tech' => implode(',', $data['techs'] ?? LeadAutopilot::techs())]
+            + (array_key_exists('ai', $data) ? ['leads_ai_auto' => $data['ai'] ? '1' : '0'] : []));
 
         return back()->with('success', $data['enabled'] ? 'Automat włączony – działa w dni robocze między 9:00 a 15:30.' : 'Automat wyłączony.');
     }
@@ -280,7 +295,34 @@ class LeadController extends Controller
     }
 
     /** Lead został klientem: karta klienta z danymi firmy, audyt przypięty do klienta. */
-    public function convert(Lead $lead)
+    public function convert(Request $request, Lead $lead)
+    {
+        $plan = $request->validate(['plan' => ['nullable', Rule::in(array_keys(CareTechPlans::LABELS))]])['plan'] ?? null;
+        $client = $this->clientFor($lead);
+        $added = $plan ? app(CareTechPlans::class)->apply($client, $plan) : 0;
+
+        return redirect()->route($plan ? 'clients.care' : 'clients.show', $client)->with('success', $plan
+            ? 'Utworzono klienta z leada i dodano plan opieki „'.CareTechPlans::LABELS[$plan]."” ($added zadań stałych). Zadania na ten i następny miesiąc są już w kalendarzu."
+            : 'Utworzono klienta z leada. Dodaj plan opieki (Opieka → pakiet) albo przygotuj ofertę.');
+    }
+
+    /** Oferta z audytu leada: pozycje z błędów w raporcie + opieka pod technologię. Lead staje się klientem (oferta wymaga karty klienta). */
+    public function quote(Lead $lead, QuoteFromAudit $builder)
+    {
+        $lead->load('audit');
+        if (! $lead->audit || $lead->audit->status !== 'done') {
+            throw ValidationException::withMessages(['send' => 'Najpierw wykonaj audyt strony – oferta powstaje z jego wyników.']);
+        }
+        $won = $lead->status === 'won';
+        $client = $this->clientFor($lead, false);
+        $quote = $builder->create($client, $lead->audit, $lead->tech);
+
+        return redirect()->route('quotes.edit', $quote)->with('success', 'Oferta z audytu gotowa – sprawdź czas i ceny, to tylko punkt wyjścia.'
+            .($won ? '' : ' Firma ma już kartę klienta (lead zostaje otwarty do czasu decyzji).'));
+    }
+
+    /** Karta klienta dla leada (istniejąca albo nowa). $won = oznacz lead jako pozyskany. */
+    private function clientFor(Lead $lead, bool $won = true): Client
     {
         $client = $lead->client_id ? Client::find($lead->client_id) : null;
         if (! $client && ! $lead->website_url) {
@@ -291,6 +333,7 @@ class LeadController extends Controller
             'name' => $lead->name,
             'website_url' => $lead->website_url,
             'contact_email' => $lead->email,
+            'contact_name' => $lead->contact_name,
             'contact_phone' => $lead->phone,
             'industry' => $lead->industry,
             'currency' => 'PLN',
@@ -302,9 +345,9 @@ class LeadController extends Controller
             ]))) ?: null,
         ]);
         $lead->audit?->update(['client_id' => $client->id]);
-        $lead->update(['status' => 'won', 'client_id' => $client->id, 'followup_at' => null]);
+        $lead->update(['client_id' => $client->id] + ($won ? ['status' => 'won', 'followup_at' => null] : []));
 
-        return redirect()->route('clients.show', $client)->with('success', 'Utworzono klienta z leada. Dodaj plan opieki (Opieka → pakiet) albo przygotuj ofertę.');
+        return $client;
     }
 
     public function destroy(Lead $lead)

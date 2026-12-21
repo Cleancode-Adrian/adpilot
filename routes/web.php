@@ -41,6 +41,12 @@ Route::get('audyt/{token}/pdf', [WebAuditController::class, 'pdf'])->name('publi
 Route::get('audyt-zbiorczy/{token}', [AuditBatchController::class, 'public'])->name('public.audit-batch');
 Route::get('audyt-zbiorczy/{token}/csv', [AuditBatchController::class, 'publicCsv'])->name('public.audit-batch.csv');
 Route::get('audyt-zbiorczy/{token}/pdf', [AuditBatchController::class, 'publicPdf'])->middleware('throttle:10,1')->name('public.audit-batch.pdf');
+// Bezpłatny audyt strony – formularz dla firm (działa po włączeniu w ustawieniach)
+Route::get('darmowy-audyt', [\App\Http\Controllers\FreeAuditController::class, 'show'])->name('public.free-audit');
+Route::post('darmowy-audyt', [\App\Http\Controllers\FreeAuditController::class, 'submit'])->middleware('throttle:5,10')->name('public.free-audit.submit');
+// Strona klienta pod jednym linkiem i kalendarz zadań do subskrypcji
+Route::get('k/{token}', [\App\Http\Controllers\ClientPortalController::class, 'show'])->middleware('throttle:60,1')->name('public.portal');
+Route::get('kalendarz/{token}.ics', [\App\Http\Controllers\CalendarController::class, 'feed'])->middleware('throttle:60,1')->name('calendar.feed');
 // Formularz zgłoszeń dla klienta / agencji (link z tokenem, bez logowania)
 Route::get('zgloszenie/{token}', [RequestFormController::class, 'show'])->name('public.request');
 Route::post('zgloszenie/{token}', [RequestFormController::class, 'submit'])->middleware('throttle:6,10')->name('public.request.submit');
@@ -50,6 +56,14 @@ Route::get('a/{token}/{audit}/pdf', [SiteController::class, 'pdf'])->name('publi
 
 Route::middleware(['auth'])->group(function () {
     Route::get('today', [TodayController::class, 'index'])->name('today');
+    Route::get('week', [\App\Http\Controllers\WeekController::class, 'index'])->name('week');
+    Route::post('calendar/regenerate', [\App\Http\Controllers\CalendarController::class, 'regenerate'])->name('calendar.regenerate');
+
+    // Kontrola wyglądu stron (zrzuty)
+    Route::post('clients/{client}/visual/urls', [\App\Http\Controllers\VisualController::class, 'urls'])->name('visual.urls');
+    Route::post('clients/{client}/visual/check', [\App\Http\Controllers\VisualController::class, 'check'])->middleware('throttle:10,1')->name('visual.check');
+    Route::post('visual/{check}/accept', [\App\Http\Controllers\VisualController::class, 'accept'])->name('visual.accept');
+    Route::get('visual/{check}/{which}.png', [\App\Http\Controllers\VisualController::class, 'image'])->whereIn('which', ['base', 'last'])->name('visual.image');
     Route::get('search', SearchController::class)->middleware('throttle:120,1')->name('search');
     Route::get('dashboard', [DashboardController::class, 'index'])->name('dashboard');
 
@@ -119,6 +133,7 @@ Route::middleware(['auth'])->group(function () {
     Route::middleware('can:admin')->group(function () {
         Route::get('quotes', [QuoteController::class, 'index'])->name('quotes.index');
         Route::post('quotes', [QuoteController::class, 'store'])->name('quotes.store');
+        Route::post('audits/{audit}/quote', [QuoteController::class, 'fromAudit'])->name('audits.quote');
         Route::get('quotes/{quote}', [QuoteController::class, 'edit'])->name('quotes.edit');
         Route::put('quotes/{quote}', [QuoteController::class, 'update'])->name('quotes.update');
         Route::post('quotes/{quote}/send', [QuoteController::class, 'send'])->middleware('throttle:10,1')->name('quotes.send');
@@ -161,6 +176,7 @@ Route::middleware(['auth'])->group(function () {
     Route::post('leads/{lead}/audit', [LeadController::class, 'audit'])->middleware('throttle:30,1')->name('leads.audit');
     Route::post('leads/{lead}/message', [LeadController::class, 'message'])->name('leads.message');
     Route::post('leads/{lead}/convert', [LeadController::class, 'convert'])->name('leads.convert');
+    Route::post('leads/{lead}/quote', [LeadController::class, 'quote'])->middleware('can:admin')->name('leads.quote');
     Route::post('leads/{lead}/reply-draft', [LeadController::class, 'replyDraft'])->name('leads.reply-draft');
     Route::post('leads/{lead}/reply', [LeadController::class, 'reply'])->middleware('throttle:30,1')->name('leads.reply');
     Route::post('leads/{lead}/send', [LeadController::class, 'send'])->middleware('throttle:30,1')->name('leads.send');

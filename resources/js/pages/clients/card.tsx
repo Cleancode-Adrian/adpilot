@@ -370,6 +370,12 @@ export default function ClientCard({ client, upcoming, adsKpis }: { client: Clie
                     <Section title="Formularz zgłoszeń" description="Wyślij klientowi – zgłoszenia trafią do Ciebie jako zadania z terminem.">
                         <CopyLink url={client.request_url} />
                     </Section>
+                    <Section
+                        title="Strona klienta"
+                        description="Jeden link dla klienta: stan strony, wykonane i zaplanowane prace, raporty, jego zgłoszenia. Bez logowania, bez cen i notatek."
+                    >
+                        <CopyLink url={client.portal_url} />
+                    </Section>
                     <p className="text-muted-foreground flex items-center gap-1 text-xs">
                         <Check className="size-3" /> Notatki zapisują się same po kliknięciu poza polem.
                     </p>
