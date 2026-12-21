@@ -20,7 +20,7 @@ function ClientCare({ row, defaultOpen }: { row: Row; defaultOpen: boolean }) {
     const visible = open ? tasks : [];
 
     return (
-        <section className="bg-card rounded-xl border">
+        <section className="glass-card rounded-xl border">
             <div className="flex flex-wrap items-center gap-3 px-4 py-3">
                 <button onClick={() => setOpen(!open)} className="flex min-w-0 flex-1 items-center gap-2 text-left" aria-expanded={open}>
                     <ChevronDown className={`size-4 shrink-0 transition ${open ? '' : '-rotate-90'}`} />

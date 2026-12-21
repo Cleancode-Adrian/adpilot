@@ -46,7 +46,7 @@ function Delta({ now, prev, inverse = false, suffix = '%' }: { now: number | nul
 
 function Kpi({ label, value, delta }: { label: string; value: string; delta: React.ReactNode }) {
     return (
-        <div className="bg-card rounded-xl border p-4">
+        <div className="glass-card rounded-xl border p-4">
             <div className="text-muted-foreground text-sm">{label}</div>
             <div className="mt-1 text-2xl font-semibold tabular-nums">{value}</div>
             <div className="mt-1 flex items-center gap-1 text-xs">

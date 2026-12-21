@@ -114,7 +114,7 @@ export function BehaviorSection({ behavior, clarityDetected }: { behavior: Behav
                                     ['Odsłony na sesję', num(g.totals.views_per_session, 1)],
                                     ['Zdarzenia kluczowe', num(g.totals.key_events, 1)],
                                 ].map(([l, v]) => (
-                                    <div key={l} className="bg-card rounded-xl border p-3">
+                                    <div key={l} className="glass-card rounded-xl border p-3">
                                         <div className="text-muted-foreground text-xs">{l}</div>
                                         <div className="mt-0.5 text-lg font-semibold tabular-nums">{v}</div>
                                     </div>

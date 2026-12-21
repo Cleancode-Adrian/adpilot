@@ -60,17 +60,17 @@ export default function Profitability({ data }: { data: Data }) {
                 </div>
 
                 <div className="grid gap-3 sm:grid-cols-3">
-                    <div className="bg-card rounded-xl border p-4">
+                    <div className="glass-card rounded-xl border p-4">
                         <div className="text-muted-foreground text-sm">Przychód z pracy</div>
                         <div className="mt-1 text-2xl font-semibold">
                             <NetGross value={data.totals.revenue} size="lg" />
                         </div>
                     </div>
-                    <div className="bg-card rounded-xl border p-4">
+                    <div className="glass-card rounded-xl border p-4">
                         <div className="text-muted-foreground text-sm">Zapisany czas pracy</div>
                         <div className="mt-1 text-2xl font-semibold">{formatMinutes(data.totals.minutes) || '0 min'}</div>
                     </div>
-                    <div className="bg-card rounded-xl border p-4">
+                    <div className="glass-card rounded-xl border p-4">
                         <div className="text-muted-foreground text-sm">Średnia stawka za godzinę</div>
                         <div className="mt-1 text-2xl font-semibold">{data.totals.effective_rate ? `${pln(data.totals.effective_rate)}/h` : '–'}</div>
                         <div className="text-muted-foreground mt-1 text-xs">

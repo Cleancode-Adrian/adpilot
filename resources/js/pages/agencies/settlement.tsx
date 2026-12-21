@@ -41,7 +41,7 @@ interface Data {
 
 function Tile({ label, value }: { label: string; value: React.ReactNode }) {
     return (
-        <div className="bg-card rounded-xl border p-4">
+        <div className="glass-card rounded-xl border p-4">
             <div className="text-muted-foreground text-sm">{label}</div>
             <div className="mt-1 text-2xl font-semibold tracking-tight tabular-nums">{value}</div>
         </div>

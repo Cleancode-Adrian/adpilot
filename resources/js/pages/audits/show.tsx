@@ -213,7 +213,7 @@ export default function AuditShow({
                 ) : (
                     <>
                         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-                            <div className="bg-card rounded-xl border p-4">
+                            <div className="glass-card rounded-xl border p-4">
                                 <div className="text-muted-foreground text-sm">Ocena ogólna</div>
                                 <div className={cn('text-4xl font-bold tabular-nums', total.cls)}>
                                     {audit.score}

@@ -168,3 +168,168 @@
         @apply bg-background text-foreground;
     }
 }
+
+/* ------------------------------------------------------------------ Wygląd panelu: delikatne szkło i ruch
+   Tło z bardzo słabą poświatą, półprzezroczyste menu i nagłówek z rozmyciem, karty z cienką krawędzią.
+   Ruch jest krótki i wyłączany, gdy system ma ustawione ograniczenie animacji. */
+:root {
+    --glass-card: hsl(0 0% 100% / 0.72);
+    --glass-bar: hsl(0 0% 99% / 0.7);
+    --glass-edge: hsl(0 0% 0% / 0.07);
+    --glass-shine: hsl(0 0% 100% / 0.9);
+    --glass-shadow: 0 1px 2px hsl(220 30% 20% / 0.04), 0 8px 24px -12px hsl(220 30% 20% / 0.12);
+    --glow-a: hsl(214 75% 55% / 0.17);
+    --glow-b: hsl(160 60% 45% / 0.12);
+    --nav-accent: hsl(214 70% 50%);
+}
+
+.dark {
+    --glass-card: hsl(0 0% 100% / 0.035);
+    --glass-bar: hsl(0 0% 6% / 0.62);
+    --glass-edge: hsl(0 0% 100% / 0.08);
+    --glass-shine: hsl(0 0% 100% / 0.06);
+    --glass-shadow: 0 1px 0 hsl(0 0% 100% / 0.03) inset, 0 12px 32px -16px hsl(0 0% 0% / 0.7);
+    --glow-a: hsl(214 85% 55% / 0.22);
+    --glow-b: hsl(160 70% 40% / 0.13);
+    --nav-accent: hsl(214 85% 62%);
+}
+
+body {
+    background-image:
+        radial-gradient(60rem 36rem at 12% -10%, var(--glow-a), transparent 60%),
+        radial-gradient(48rem 32rem at 105% 8%, var(--glow-b), transparent 60%);
+    background-attachment: fixed;
+    background-repeat: no-repeat;
+}
+
+/* obszar treści i opakowanie menu przepuszczają tło strony */
+[class~='group/sidebar-wrapper'],
+.app-inset {
+    background-color: transparent;
+}
+
+/* Karty sekcji */
+.glass-card {
+    background-color: var(--glass-card);
+    border-color: var(--glass-edge);
+    box-shadow:
+        0 1px 0 var(--glass-shine) inset,
+        var(--glass-shadow);
+    transition:
+        border-color 0.2s ease,
+        box-shadow 0.2s ease;
+}
+
+.glass-card:hover {
+    border-color: color-mix(in srgb, var(--nav-accent) 22%, var(--glass-edge));
+}
+
+/* Nagłówek i menu boczne – rozmycie tego, co pod spodem */
+.glass-bar,
+[data-sidebar='sidebar'] {
+    background-color: var(--glass-bar);
+    -webkit-backdrop-filter: blur(14px) saturate(1.4);
+    backdrop-filter: blur(14px) saturate(1.4);
+}
+
+.glass-bar {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    border-color: var(--glass-edge);
+}
+
+/* Pozycje menu: płynne tło, ikona i znacznik aktywnej strony */
+[data-sidebar='menu-button'] {
+    position: relative;
+    transition:
+        background-color 0.18s ease,
+        color 0.18s ease,
+        box-shadow 0.18s ease,
+        width 0.2s ease,
+        height 0.2s ease,
+        padding 0.2s ease;
+}
+
+[data-sidebar='menu-button'] > svg,
+[data-sidebar='menu-button'] > span {
+    transition:
+        transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1),
+        color 0.18s ease;
+}
+
+[data-sidebar='menu-button']::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 50%;
+    width: 3px;
+    height: 0;
+    border-radius: 0 3px 3px 0;
+    background: var(--nav-accent);
+    transform: translateY(-50%);
+    transition: height 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+[data-sidebar='menu-button']:hover::before {
+    height: 40%;
+}
+
+[data-sidebar='menu-button'][data-active='true']::before {
+    height: 62%;
+}
+
+[data-sidebar='menu-button']:hover > svg {
+    transform: translateX(2px) scale(1.1);
+    color: var(--nav-accent);
+}
+
+[data-sidebar='menu-button']:hover > span {
+    transform: translateX(2px);
+}
+
+[data-sidebar='menu-button'][data-active='true'] {
+    background-color: color-mix(in srgb, var(--nav-accent) 12%, transparent);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--nav-accent) 22%, transparent) inset;
+}
+
+[data-sidebar='menu-button'][data-active='true'] > svg {
+    color: var(--nav-accent);
+}
+
+/* Wejście strony */
+@keyframes page-in {
+    from {
+        opacity: 0;
+        transform: translateY(6px);
+    }
+}
+
+.app-inset > :not(header) {
+    animation: page-in 0.24s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .app-inset > :not(header) {
+        animation: none;
+    }
+
+    [data-sidebar='menu-button'],
+    [data-sidebar='menu-button'] > svg,
+    [data-sidebar='menu-button'] > span,
+    [data-sidebar='menu-button']::before,
+    .glass-card {
+        transition: none;
+    }
+
+    [data-sidebar='menu-button']:hover > svg,
+    [data-sidebar='menu-button']:hover > span {
+        transform: none;
+    }
+}
+
+@media print {
+    body {
+        background-image: none;
+    }
+}

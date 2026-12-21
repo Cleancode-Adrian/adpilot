@@ -124,7 +124,7 @@ const path = (u: string) => {
 
 function Tile({ label, value, cls, hint }: { label: string; value: string | number; cls?: string; hint?: string }) {
     return (
-        <div className="bg-card rounded-xl border p-4" title={hint}>
+        <div className="glass-card rounded-xl border p-4" title={hint}>
             <div className="text-muted-foreground text-sm">{label}</div>
             <div className={cn('mt-1 text-2xl font-semibold tracking-tight tabular-nums', cls)}>{value}</div>
         </div>

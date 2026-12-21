@@ -127,7 +127,7 @@ export function KpiTile({
     const good = delta === null || delta === undefined ? null : inverse ? delta < 0 : delta > 0;
     const Icon = !delta ? Minus : delta > 0 ? ArrowUpRight : ArrowDownRight;
     return (
-        <div className="bg-card rounded-xl border p-4" title={hint}>
+        <div className="glass-card rounded-xl border p-4" title={hint}>
             <div className="text-muted-foreground text-sm">{label}</div>
             <div className="mt-1 text-2xl font-semibold tracking-tight tabular-nums">{value}</div>
             <div className="mt-1 flex items-center gap-1 text-xs">
@@ -167,7 +167,7 @@ export function Section({
     className?: string;
 }) {
     return (
-        <section className={cn('bg-card rounded-xl border', className)}>
+        <section className={cn('glass-card rounded-xl border', className)}>
             <div className="flex flex-wrap items-start justify-between gap-2 border-b px-4 py-3">
                 <div>
                     <h2 className="font-semibold">{title}</h2>

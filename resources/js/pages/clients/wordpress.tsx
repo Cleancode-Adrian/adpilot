@@ -116,7 +116,7 @@ function Status({ kind, children }: { kind: 'ok' | 'warn' | 'bad' | 'info'; chil
 
 function Tile({ label, value, children }: { label: string; value: React.ReactNode; children?: React.ReactNode }) {
     return (
-        <div className="bg-card rounded-xl border p-4">
+        <div className="glass-card rounded-xl border p-4">
             <div className="text-muted-foreground text-sm">{label}</div>
             <div className="mt-1 text-2xl font-semibold tracking-tight tabular-nums">{value}</div>
             <div className="mt-1">{children}</div>
