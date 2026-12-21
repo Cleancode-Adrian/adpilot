@@ -52,6 +52,7 @@ export default function ClientForm({
         monthly_budget: client?.monthly_budget?.toString() ?? '',
         daily_budget: client?.daily_budget?.toString() ?? '',
         auto_send_reports: client?.auto_send_reports ?? false,
+        work_report_mode: client?.work_report_mode ?? 'off',
         notes: client?.notes ?? '',
     });
 
@@ -356,6 +357,23 @@ export default function ClientForm({
                         </div>
                     </>
                 )}
+
+                <div className="grid max-w-md gap-1.5">
+                    <Label htmlFor="work_report_mode">Raport z prac na koniec miesiąca</Label>
+                    <select
+                        id="work_report_mode"
+                        value={data.work_report_mode}
+                        onChange={(e) => setData('work_report_mode', e.target.value as 'off' | 'draft' | 'send')}
+                        className="border-input bg-background h-9 rounded-md border px-3 text-sm"
+                    >
+                        <option value="off">nie twórz automatycznie</option>
+                        <option value="draft">utwórz szkic do przejrzenia</option>
+                        <option value="send">utwórz i wyślij klientowi na e-mail kontaktowy</option>
+                    </select>
+                    <p className="text-muted-foreground text-xs">
+                        W ostatnim dniu roboczym miesiąca o 16:00, z wykonanych zadań. Miesiąc bez wykonanych zadań nie dostaje raportu.
+                    </p>
+                </div>
 
                 <div className="grid gap-1.5">
                     <Label htmlFor="notes">Notatki</Label>

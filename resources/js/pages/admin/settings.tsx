@@ -7,7 +7,74 @@ import AppLayout from '@/layouts/app-layout';
 import { type Brand } from '@/types';
 import { Head, useForm } from '@inertiajs/react';
 
-export default function AgencySettings({ settings, brand }: { settings: Record<string, string | null>; brand: Brand }) {
+interface Automation {
+    care_auto_check: boolean;
+    requests_from_mail: boolean;
+    weekly_summary: boolean;
+    inbox_ready: boolean;
+}
+
+/** Włączniki automatyzacji – każda domyślnie wyłączona, zapis od razu po kliknięciu. */
+function AutomationSection({ automation }: { automation: Automation }) {
+    const form = useForm({
+        care_auto_check: automation.care_auto_check,
+        requests_from_mail: automation.requests_from_mail,
+        weekly_summary: automation.weekly_summary,
+    });
+    const toggle = (key: 'care_auto_check' | 'requests_from_mail' | 'weekly_summary', value: boolean) => {
+        form.setData(key, value);
+        form.transform((d) => ({ ...d, [key]: value }));
+        form.post('/admin/automation', { preserveScroll: true });
+    };
+    const row = (key: 'care_auto_check' | 'requests_from_mail' | 'weekly_summary', title: string, text: string) => (
+        <label className="flex items-start gap-3">
+            <input
+                type="checkbox"
+                className="mt-1 size-4"
+                checked={form.data[key]}
+                disabled={form.processing}
+                onChange={(e) => toggle(key, e.target.checked)}
+            />
+            <span>
+                <span className="block text-sm font-medium">{title}</span>
+                <span className="text-muted-foreground block text-sm">{text}</span>
+            </span>
+        </label>
+    );
+    return (
+        <div className="max-w-3xl px-4 pb-4">
+            <Section title="Automatyzacje" description="Każdą można włączyć osobno. Raport z prac na koniec miesiąca ustawia się w karcie klienta.">
+                <div className="grid gap-4">
+                    {row(
+                        'care_auto_check',
+                        'Automatyczne kontrole w checklistach',
+                        'Codziennie o 7:00 system sam sprawdza w dzisiejszych zadaniach to, co widać z zewnątrz: czy strony odpowiadają, certyfikat SSL, mapę strony, czas odpowiedzi. Punktów ocenionych ręcznie nie rusza.',
+                    )}
+                    {row(
+                        'requests_from_mail',
+                        'Zgłoszenia z maila',
+                        `Wiadomość z adresu kontaktowego klienta, która przyjdzie na skrzynkę firmową, staje się zadaniem u tego klienta. Tylko wiadomości otrzymane po włączeniu.${automation.inbox_ready ? '' : ' Wymaga ustawionego odczytu skrzynki (LEADS_IMAP_HOST w pliku .env).'}`,
+                    )}
+                    {row(
+                        'weekly_summary',
+                        'Podsumowanie tygodnia',
+                        'W poniedziałek o 7:30 e-mail do administratorów: czas pracy na klientów, zaległe zadania, leady, faktury w tym tygodniu.',
+                    )}
+                </div>
+            </Section>
+        </div>
+    );
+}
+
+export default function AgencySettings({
+    settings,
+    brand,
+    automation,
+}: {
+    settings: Record<string, string | null>;
+    brand: Brand;
+    automation: Automation;
+}) {
     const form = useForm({
         agency_name: brand.name ?? '',
         agency_email: settings.agency_email ?? brand.email ?? '',
@@ -150,6 +217,7 @@ export default function AgencySettings({ settings, brand }: { settings: Record<s
                     </Button>
                 </div>
             </form>
+            <AutomationSection automation={automation} />
         </AppLayout>
     );
 }

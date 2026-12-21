@@ -9,6 +9,10 @@ use App\Services\Care\CarePlanner;
 use App\Services\Care\CareStatusMail;
 use App\Services\Work\TaskTimer;
 use Carbon\CarbonImmutable;
+use App\Models\Setting;
+use App\Services\Care\CareAutoCheck;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Validation\ValidationException;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
@@ -153,6 +157,43 @@ class CareController extends Controller
     public function statusText(CareTask $task, CareStatusMail $mail)
     {
         return response()->json($mail->for($task));
+    }
+
+    /** Wysyła status po kontroli do klienta – zawsze w tym samym wątku (stały temat i nagłówki wątku). */
+    public function statusSend(Request $request, CareTask $task, CareStatusMail $mail)
+    {
+        $body = $request->validate(['body' => 'required|string|max:20000'])['body'];
+        $m = $mail->for($task);
+        if (! $m['to']) {
+            throw ValidationException::withMessages(['status' => 'Uzupełnij e-mail kontaktowy klienta.']);
+        }
+        if (preg_match('/\[[^\]\n]*\]/u', $body)) {
+            throw ValidationException::withMessages(['status' => 'W treści zostały pola w [nawiasach] – uzupełnij je albo usuń przed wysyłką.']);
+        }
+        $thread = '<care-status-'.$task->client_id.'@'.(parse_url((string) config('app.url'), PHP_URL_HOST) ?: 'localhost').'>';
+        $brand = Setting::brand();
+        try {
+            Mail::raw($body, function ($msg) use ($m, $thread, $brand) {
+                $msg->to($m['to'])->subject($m['subject']);
+                $brand['email'] && $msg->replyTo($brand['email'], $brand['name']);
+                $headers = $msg->getSymfonyMessage()->getHeaders();
+                $headers->addTextHeader('In-Reply-To', $thread);
+                $headers->addTextHeader('References', $thread);
+            });
+        } catch (\Throwable $e) {
+            throw ValidationException::withMessages(['status' => 'Nie udało się wysłać: '.mb_substr($e->getMessage(), 0, 200)]);
+        }
+        $task->update(['status_sent_at' => now()]);
+
+        return back()->with('success', 'Status wysłany na '.$m['to'].'.');
+    }
+
+    /** Automatyczne sprawdzenia punktów checklisty, które da się zweryfikować z zewnątrz. */
+    public function autoCheck(CareTask $task, CareAutoCheck $auto)
+    {
+        $n = $auto->run($task);
+
+        return back()->with('success', $n ? "Automat uzupełnił $n ".($n === 1 ? 'punkt' : 'punkty/punktów').' checklisty.' : 'Brak punktów, które automat potrafi sprawdzić (albo są już ocenione ręcznie).');
     }
 
     public function destroyTask(Request $request, CareTask $task)

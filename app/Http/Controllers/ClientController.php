@@ -202,7 +202,7 @@ class ClientController extends Controller
         $client->load('integrations');
 
         return [
-            ...$client->only(['id', 'agency_id', 'name', 'website_url', 'has_ads', 'has_care', 'has_general', 'admin_url', 'contact_name', 'contact_phone', 'industry', 'goal', 'lead_events', 'currency', 'target_roas', 'target_cpa', 'monthly_budget', 'daily_budget', 'contact_email', 'auto_send_reports', 'notes', 'is_demo', 'archived_at']),
+            ...$client->only(['id', 'agency_id', 'name', 'website_url', 'has_ads', 'has_care', 'has_general', 'admin_url', 'contact_name', 'contact_phone', 'industry', 'goal', 'lead_events', 'currency', 'target_roas', 'target_cpa', 'monthly_budget', 'daily_budget', 'contact_email', 'auto_send_reports', 'work_report_mode', 'notes', 'is_demo', 'archived_at']),
             'agency' => $client->agency?->only(['id', 'name', 'white_label']),
             'request_url' => $client->requestUrl(),
             'billing' => $client->only(['billing_name', 'tax_id', 'billing_street', 'billing_post_code', 'billing_city', 'billing_email']),
@@ -300,6 +300,7 @@ class ClientController extends Controller
             'billing_city' => 'nullable|string|max:100',
             'billing_email' => 'nullable|email|max:255',
             'auto_send_reports' => 'boolean',
+            'work_report_mode' => 'sometimes|in:off,draft,send',
             'notes' => 'nullable|string|max:20000',
         ]);
         $url = Client::normalizeUrl($data['website_url']);

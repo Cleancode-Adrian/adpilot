@@ -42,7 +42,11 @@ class LeadInbox
             return ['replies' => 0, 'optouts' => 0, 'bounces' => 0, 'skipped' => 'skrzynka nie jest ustawiona (LEADS_IMAP_… w pliku .env)'];
         }
 
-        return $this->process($this->fetch());
+        $messages = $this->fetch();
+        $out = $this->process($messages);
+
+        // ta sama skrzynka: wiadomości od obecnych klientów → zgłoszenia (gdy włączone)
+        return $out + ['requests' => app(\App\Services\Work\RequestInbox::class)->process($messages)];
     }
 
     /**
@@ -50,7 +54,7 @@ class LeadInbox
      *
      * @return list<array{id: string, from: string, subject: string, text: string, date: ?string}>
      */
-    protected function fetch(): array
+    public function fetch(): array
     {
         $c = (array) config('adpilot.leads.imap');
         $client = (new ClientManager(['options' => ['fetch' => \Webklex\PHPIMAP\IMAP::FT_PEEK]]))->make([

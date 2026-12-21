@@ -214,6 +214,33 @@ class LeadController extends Controller
         return back()->with('success', 'Wysłano do '.$lead->email.'. Przypomnę o kontakcie za '.config('adpilot.leads.followup_days').' dni.');
     }
 
+    /** Szkic odpowiedzi dla firmy, która odpisała (nadpisuje treść w edytorze). */
+    public function replyDraft(Request $request, Lead $lead, LeadMessage $message)
+    {
+        $draft = $message->reply($lead->load('audit'), $request->user());
+        $lead->update(['message_subject' => $draft['subject'], 'message_body' => $draft['body']]);
+
+        return back();
+    }
+
+    /** Wysyła odpowiedź firmie, która już odpisała. */
+    public function reply(Lead $lead, LeadMailer $mailer)
+    {
+        if ($lead->status !== 'replied' || $lead->opted_out) {
+            throw ValidationException::withMessages(['send' => 'Odpowiedź można wysłać tylko firmie, która odpisała i nie prosiła o brak kontaktu.']);
+        }
+        if (! $lead->email || ! $lead->message_body) {
+            throw ValidationException::withMessages(['send' => 'Uzupełnij adres e-mail i treść odpowiedzi.']);
+        }
+        try {
+            $mailer->sendReply($lead, (string) ($lead->message_subject ?: 'Re: Strona '.$lead->host()), (string) $lead->message_body);
+        } catch (\Throwable $e) {
+            throw ValidationException::withMessages(['send' => 'Nie udało się wysłać: '.mb_substr($e->getMessage(), 0, 200)]);
+        }
+
+        return back()->with('success', 'Odpowiedź wysłana do '.$lead->email.'. Przypomnę o kontakcie za 3 dni.');
+    }
+
     /** Ustawienia automatu: włącznik, dzienny limit, rodzaj wiadomości, minimalna ocena. */
     public function auto(Request $request)
     {

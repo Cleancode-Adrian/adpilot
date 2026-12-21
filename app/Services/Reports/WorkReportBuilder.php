@@ -32,6 +32,7 @@ class WorkReportBuilder
             'data' => [
                 'client' => ['name' => $client->name, 'website_url' => $client->website_url],
                 'items' => $this->items($client, $start)->values()->all(),
+                'uptime' => $this->uptime($client, $start),
                 'generated_at' => now()->toIso8601String(),
             ],
         ]);
@@ -49,6 +50,15 @@ class WorkReportBuilder
         $report->update(['data' => $data]);
 
         return $new->count();
+    }
+
+    /** Dostępność strony w miesiącu raportu w % (null = brak pomiarów). */
+    private function uptime(Client $client, CarbonImmutable $start): ?float
+    {
+        $r = \Illuminate\Support\Facades\DB::table('uptime_daily')->where('client_id', $client->id)
+            ->whereBetween('date', [$start->toDateString(), $start->endOfMonth()->toDateString()])->selectRaw('SUM(checks) as c, SUM(failures) as f')->first();
+
+        return $r && $r->c ? round(100 - $r->f / $r->c * 100, 2) : null;
     }
 
     /** Zadania wykonane w danym miesiącu (także zaległe z wcześniejszych, zrobione teraz). */

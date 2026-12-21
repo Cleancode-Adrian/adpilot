@@ -11,6 +11,7 @@ export interface Integration {
 }
 
 export interface ClientProps {
+    work_report_mode?: 'off' | 'draft' | 'send';
     id: number;
     agency_id: number | null;
     agency: { id: number; name: string; white_label: boolean } | null;
@@ -70,6 +71,7 @@ export interface CareSummary {
 export type CareStatus = 'todo' | 'done' | 'skipped';
 
 export interface CareTask {
+    status_sent_at?: string | null;
     id: number;
     client_id?: number;
     care_template_id?: number | null;

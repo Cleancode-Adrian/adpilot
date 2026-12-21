@@ -40,6 +40,16 @@ class LeadMailer
         return (bool) filter_var((string) $email, FILTER_VALIDATE_EMAIL) && ! preg_match(self::JUNK, (string) $email);
     }
 
+    /** Odpowiedź w rozmowie, która już trwa – nie liczy się do dziennego limitu pierwszych wiadomości. */
+    public function sendReply(Lead $lead, string $subject, string $body): void
+    {
+        $from = self::from();
+        $name = config('adpilot.leads.from_name') ?: Setting::brand()['name'];
+        Mail::mailer(self::dedicated() ? 'leads' : config('mail.default'))
+            ->raw($body, fn ($m) => $m->to($lead->email)->from($from, $name)->replyTo($from, $name)->subject($subject));
+        $lead->update(['followup_at' => now()->addDays(3), 'notes' => trim($lead->notes."\n".now()->format('d.m.Y').': wysłano odpowiedź z raportem.')]);
+    }
+
     public function send(Lead $lead, bool $auto = false): void
     {
         $from = self::from();

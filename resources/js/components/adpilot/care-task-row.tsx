@@ -1,7 +1,8 @@
 import { elapsed, useNow } from '@/components/adpilot/timer-bar';
 import { NetGross, useVat } from '@/components/adpilot/ui';
+import InputError from '@/components/input-error';
 import { Button } from '@/components/ui/button';
-import { date } from '@/lib/format';
+import { date, dateTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { type SharedData } from '@/types';
 import { type CareStatus, type CareTask, type ChecklistItem, type CheckStatus } from '@/types/adpilot';
@@ -17,6 +18,8 @@ import {
     MessageSquare,
     Play,
     RotateCcw,
+    ScanSearch,
+    Send,
     Square,
     Timer,
     Trash2,
@@ -247,7 +250,17 @@ function ChecklistRow({
 function Checklist({ task }: { task: CareTask }) {
     const [mail, setMail] = useState<{ to: string | null; subject: string; body: string } | null>(null);
     const [copied, setCopied] = useState(false);
+    const [sending, setSending] = useState(false);
+    const errors = usePage().props.errors as Record<string, string>;
     const stats = checklistStats(task);
+    const sendMail = () => {
+        if (!mail || !confirm(`Wysłać status do ${mail.to}?`)) return;
+        router.post(
+            `/care/tasks/${task.id}/status-send`,
+            { body: mail.body },
+            { preserveScroll: true, preserveState: true, onStart: () => setSending(true), onFinish: () => setSending(false) },
+        );
+    };
     const save = (section: number, item: number, data: { status?: CheckStatus | null; comment?: string | null }) =>
         router.patch(`/care/tasks/${task.id}/checklist`, { section, item, ...data }, { preserveScroll: true, preserveState: true });
     const loadMail = async () => {
@@ -283,9 +296,21 @@ function Checklist({ task }: { task: CareTask }) {
                 </div>
             ))}
             <div className="border-t px-3 py-2">
-                <Button type="button" variant="outline" size="sm" onClick={loadMail}>
-                    <ClipboardCopy className="size-4" /> {task.kind === 'summary' ? 'Podsumowanie do maila' : 'Status do maila'}
-                </Button>
+                <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        title="Sprawdza z zewnątrz: czy strony odpowiadają, certyfikat SSL, mapę strony, czas odpowiedzi. Nie rusza punktów ocenionych ręcznie."
+                        onClick={() => router.post(`/care/tasks/${task.id}/auto-check`, {}, { preserveScroll: true, preserveState: true })}
+                    >
+                        <ScanSearch className="size-4" /> Sprawdź automatycznie
+                    </Button>
+                    <Button type="button" variant="outline" size="sm" onClick={loadMail}>
+                        <ClipboardCopy className="size-4" /> {task.kind === 'summary' ? 'Podsumowanie do maila' : 'Status do maila'}
+                    </Button>
+                    {task.status_sent_at && <span className="text-muted-foreground text-xs">status wysłany {dateTime(task.status_sent_at)}</span>}
+                </div>
                 {mail && (
                     <div className="mt-2 grid gap-1.5">
                         <div className="text-muted-foreground text-xs">
@@ -293,13 +318,20 @@ function Checklist({ task }: { task: CareTask }) {
                             uzupełnij ręcznie.
                         </div>
                         <textarea
-                            readOnly
                             value={mail.body}
+                            onChange={(e) => setMail({ ...mail, body: e.target.value })}
                             rows={Math.min(18, mail.body.split('\n').length + 1)}
-                            onFocus={(e) => e.target.select()}
                             className="border-input bg-background w-full rounded-md border px-3 py-2 font-mono text-xs"
                             aria-label="Treść statusu do maila"
                         />
+                        <InputError message={errors?.status} />
+                        {mail.to && (
+                            <div>
+                                <Button type="button" size="sm" disabled={sending} onClick={sendMail}>
+                                    <Send className="size-4" /> Wyślij do klienta
+                                </Button>
+                            </div>
+                        )}
                         {mail.to && (
                             <a
                                 className="text-xs underline"

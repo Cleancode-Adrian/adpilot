@@ -51,6 +51,9 @@
                 <div class="muted">{{ $agency }} · Raport z prac</div>
                 <h1>{{ $d['client']['name'] }}</h1>
                 <div class="ink2">Miesiąc: <strong>{{ $month }}</strong> <span class="muted">· {{ preg_replace('#^https?://#', '', $d['client']['website_url'] ?? '') }}</span></div>
+                @isset($d['uptime'])
+                    <div class="ink2">Dostępność strony w tym miesiącu: <strong>{{ str_replace('.', ',', (string) $d['uptime']) }}%</strong></div>
+                @endisset
             </td>
             @unless($pdf)
                 <td style="text-align:right"><a class="btn" href="{{ $pdfUrl }}">Pobierz PDF</a></td>

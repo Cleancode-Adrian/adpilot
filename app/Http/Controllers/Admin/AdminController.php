@@ -58,7 +58,25 @@ class AdminController extends Controller
 
     public function settings()
     {
-        return Inertia::render('admin/settings', ['settings' => Setting::all_(), 'brand' => Setting::brand()]);
+        return Inertia::render('admin/settings', ['settings' => Setting::all_(), 'brand' => Setting::brand(),
+            'automation' => [
+                'care_auto_check' => (bool) Setting::get('care_auto_check', false),
+                'requests_from_mail' => (bool) Setting::get('requests_from_mail', false),
+                'weekly_summary' => (bool) Setting::get('weekly_summary', false),
+                'inbox_ready' => \App\Services\Leads\LeadInbox::configured(),
+            ]]);
+    }
+
+    /** Włączniki automatyzacji – każda domyślnie wyłączona. */
+    public function updateAutomation(Request $request)
+    {
+        $data = $request->validate(['care_auto_check' => 'required|boolean', 'requests_from_mail' => 'required|boolean', 'weekly_summary' => 'required|boolean']);
+        $wasOn = (bool) Setting::get('requests_from_mail', false);
+        Setting::put(array_map(fn ($v) => $v ? '1' : '0', $data)
+            // zgłoszenia z maila: tylko wiadomości otrzymane od chwili włączenia
+            + ($data['requests_from_mail'] && ! $wasOn ? ['requests_from_mail_since' => now()->toIso8601String()] : []));
+
+        return back()->with('success', 'Zapisano automatyzacje.');
     }
 
     public function updateSettings(Request $request)

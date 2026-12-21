@@ -276,6 +276,38 @@ function LeadRow({
                                     </Button>
                                 </>
                             )}
+                            {lead.status === 'replied' && !lead.opted_out && (
+                                <>
+                                    <Button
+                                        variant="outline"
+                                        size="sm"
+                                        onClick={() =>
+                                            (!body || confirm('Zastąpić treść w edytorze odpowiedzią z raportem?')) &&
+                                            router.post(
+                                                `/leads/${lead.id}/reply-draft`,
+                                                {},
+                                                {
+                                                    preserveScroll: true,
+                                                    onSuccess: (page) => {
+                                                        const fresh = (page.props.leads as Lead[]).find((l) => l.id === lead.id);
+                                                        setSubject(fresh?.message_subject ?? '');
+                                                        setBody(fresh?.message_body ?? '');
+                                                    },
+                                                },
+                                            )
+                                        }
+                                    >
+                                        Przygotuj odpowiedź z raportem
+                                    </Button>
+                                    <Button
+                                        size="sm"
+                                        disabled={!email || !body}
+                                        onClick={() => confirm(`Wysłać odpowiedź do ${email}?`) && post('reply')}
+                                    >
+                                        <Send className="size-4" /> Wyślij odpowiedź
+                                    </Button>
+                                </>
+                            )}
                             {(lead.status === 'replied' || lead.status === 'contacted' || lead.status === 'won') && !lead.client_id && (
                                 <Button
                                     variant="outline"

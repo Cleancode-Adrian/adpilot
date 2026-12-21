@@ -106,6 +106,8 @@ Route::middleware(['auth'])->group(function () {
     Route::post('clients/{client}/care/tasks', [CareController::class, 'storeTask'])->name('care.tasks.store');
     Route::patch('care/tasks/{task}', [CareController::class, 'updateTask'])->name('care.tasks.update');
     Route::patch('care/tasks/{task}/checklist', [CareController::class, 'updateChecklist'])->name('care.tasks.checklist');
+    Route::post('care/tasks/{task}/status-send', [CareController::class, 'statusSend'])->middleware('throttle:20,1')->name('care.tasks.status-send');
+    Route::post('care/tasks/{task}/auto-check', [CareController::class, 'autoCheck'])->middleware('throttle:20,1')->name('care.tasks.auto-check');
     Route::get('care/tasks/{task}/status-text', [CareController::class, 'statusText'])->name('care.tasks.status-text');
     Route::delete('care/tasks/{task}', [CareController::class, 'destroyTask'])->name('care.tasks.destroy');
     Route::post('clients/{client}/care/templates', [CareController::class, 'storeTemplate'])->name('care.templates.store');
@@ -159,6 +161,8 @@ Route::middleware(['auth'])->group(function () {
     Route::post('leads/{lead}/audit', [LeadController::class, 'audit'])->middleware('throttle:30,1')->name('leads.audit');
     Route::post('leads/{lead}/message', [LeadController::class, 'message'])->name('leads.message');
     Route::post('leads/{lead}/convert', [LeadController::class, 'convert'])->name('leads.convert');
+    Route::post('leads/{lead}/reply-draft', [LeadController::class, 'replyDraft'])->name('leads.reply-draft');
+    Route::post('leads/{lead}/reply', [LeadController::class, 'reply'])->middleware('throttle:30,1')->name('leads.reply');
     Route::post('leads/{lead}/send', [LeadController::class, 'send'])->middleware('throttle:30,1')->name('leads.send');
     Route::delete('leads/{lead}', [LeadController::class, 'destroy'])->name('leads.destroy');
 
@@ -213,6 +217,7 @@ Route::middleware(['auth'])->group(function () {
         Route::post('status/test-ai', [AdminController::class, 'testAi'])->name('status.ai');
         Route::get('settings', [AdminController::class, 'settings'])->name('settings');
         Route::post('settings', [AdminController::class, 'updateSettings'])->name('settings.update');
+        Route::post('automation', [AdminController::class, 'updateAutomation'])->name('automation.update');
         Route::get('team', [AdminController::class, 'team'])->name('team');
         Route::post('team', [AdminController::class, 'storeUser'])->middleware('password.confirm')->name('team.store');
         Route::post('team/{user}/invite', [AdminController::class, 'resendInvite'])->name('team.invite');

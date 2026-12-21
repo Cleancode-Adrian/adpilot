@@ -60,8 +60,57 @@ Artisan::command('leads:autopilot', function (LeadAutopilot $autopilot) {
 
 Artisan::command('leads:inbox', function (LeadInbox $inbox) {
     $r = $inbox->run();
-    $this->line(isset($r['skipped']) ? 'Pominięto: '.$r['skipped'] : "Odpowiedzi: {$r['replies']} · rezygnacje: {$r['optouts']} · zwrotki: {$r['bounces']}");
+    $this->line(isset($r['skipped']) ? 'Pominięto: '.$r['skipped'] : "Odpowiedzi: {$r['replies']} · rezygnacje: {$r['optouts']} · zwrotki: {$r['bounces']} · zgłoszenia od klientów: ".($r['requests'] ?? 0));
 })->purpose('Czyta skrzynkę nadawcy i przypisuje odpowiedzi, rezygnacje i zwrotki do leadów');
+
+Artisan::command('care:auto-check', function (\App\Services\Care\CareAutoCheck $auto) {
+    if (! \App\Models\Setting::get('care_auto_check', false)) {
+        $this->line('Pominięto: automatyczne kontrole wyłączone.');
+
+        return;
+    }
+    $n = 0;
+    foreach (CareTask::todo()->where('due_date', now()->toDateString())->whereNotNull('checklist')->whereHas('client', fn ($q) => $q->active())->with('client')->get() as $task) {
+        $n += $auto->run($task);
+    }
+    $this->line("Uzupełnione punkty checklist: $n");
+})->purpose('Automatycznie sprawdza punkty checklist dzisiejszych zadań (dostępność, SSL, mapa strony, czas odpowiedzi)');
+
+Artisan::command('reports:work-auto {--force : utwórz teraz, nie czekając na ostatni dzień roboczy}', function (\App\Services\Reports\WorkReportAutomation $auto) {
+    $r = $auto->run(null, (bool) $this->option('force'));
+    $this->line(isset($r['skipped']) ? 'Pominięto: '.$r['skipped'] : "Utworzone raporty z prac: {$r['created']} · wysłane klientom: {$r['sent']}");
+})->purpose('Tworzy raporty z prac za bieżący miesiąc dla klientów z włączoną automatyką (i wysyła, jeśli tak ustawiono)');
+
+Artisan::command('adpilot:weekly {--force : wyślij mimo wyłączenia}', function () {
+    if (! \App\Models\Setting::get('weekly_summary', false) && ! $this->option('force')) {
+        $this->line('Pominięto: podsumowanie tygodnia wyłączone.');
+
+        return;
+    }
+    $from = now()->subWeek()->startOfWeek();
+    $to = $from->copy()->endOfWeek();
+    $fmt = fn (int $m) => intdiv($m, 60).' h '.($m % 60).' min';
+    $done = CareTask::where('status', 'done')->whereBetween('done_at', [$from, $to])->with('client:id,name')->get();
+    $lines = ['**Czas pracy '.$from->format('d.m').'–'.$to->format('d.m').': '.$fmt((int) $done->sum('minutes')).'** ('.$done->count().' zadań)'];
+    foreach ($done->groupBy('client_id')->sortByDesc(fn ($g) => $g->sum('minutes')) as $g) {
+        $lines[] = '- '.($g->first()->client?->name ?? '—').': '.$fmt((int) $g->sum('minutes')).' ('.$g->count().' zadań)';
+    }
+    $overdue = CareTask::due(now()->subDay()->toDateString())->whereHas('client', fn ($q) => $q->active())->count();
+    $lines[] = '**Zaległe zadania:** '.$overdue;
+    $leads = fn (string $col) => \App\Models\Lead::whereBetween($col, [$from, $to])->count();
+    $lines[] = '**Leady:** wysłane wiadomości '.$leads('contacted_at').' · odpowiedzi '.$leads('replied_at').' · otwarte raporty '.$leads('report_viewed_at');
+    $bills = \App\Models\BillingItem::where('active', true)->whereNotNull('next_date')->where('next_date', '<=', now()->addDays(7)->toDateString())
+        ->whereHas('client', fn ($q) => $q->active())->with('client:id,name')->orderBy('next_date')->get();
+    $lines[] = '**Faktury i odnowienia w tym tygodniu:** '.($bills->isEmpty() ? 'brak' : '');
+    foreach ($bills as $b) {
+        $lines[] = '- '.$b->client->name.' – '.$b->name.' – '.\Carbon\CarbonImmutable::parse($b->next_date)->format('d.m');
+    }
+    $to = User::where('is_admin', true)->pluck('email');
+    foreach ($to as $email) {
+        Mail::to($email)->send(new \App\Mail\ClientAlertMail('📊 Podsumowanie tygodnia', $lines, route('today')));
+    }
+    $this->line('Wysłano do: '.$to->implode(', '));
+})->purpose('Poniedziałkowe podsumowanie: czas pracy na klientów, zaległości, leady, faktury w tym tygodniu');
 
 Artisan::command('adpilot:demo', function () {
     foreach ([DemoDataGenerator::createClient(), DemoDataGenerator::createLeadsClient()] as $client) {
@@ -210,6 +259,9 @@ Schedule::call(fn () => Client::active()->where('has_ads', false)->where('is_dem
     ->each(fn ($c) => SyncSearchConsoleJob::dispatch($c)))->dailyAt('06:10')->name('adpilot-gsc');
 Schedule::command('leads:autopilot')->weekdays()->hourlyAt(20)->between('9:00', '15:30')->name('adpilot-leads-autopilot')->withoutOverlapping();
 Schedule::command('leads:inbox')->everyThirtyMinutes()->between('7:00', '20:00')->when(fn () => LeadInbox::configured())->name('adpilot-leads-inbox')->withoutOverlapping();
+Schedule::command('care:auto-check')->dailyAt('07:00')->name('adpilot-care-auto-check')->withoutOverlapping();
+Schedule::command('reports:work-auto')->weekdays()->dailyAt('16:00')->name('adpilot-work-reports');
+Schedule::command('adpilot:weekly')->weeklyOn(1, '07:30')->name('adpilot-weekly');
 Schedule::command('adpilot:digest')->dailyAt('08:00');
 Schedule::command('adpilot:backup')->dailyAt('03:00');
 Schedule::command('adpilot:monthly-reports')->monthlyOn(2, '07:00');

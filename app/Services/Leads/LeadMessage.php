@@ -14,6 +14,21 @@ class LeadMessage
 {
     public const VARIANTS = ['ask' => 'Pytanie o zgodę na raport', 'report' => 'Od razu z linkiem do raportu'];
 
+    /** Odpowiedź firmie, która odpisała na pierwszą wiadomość: link do raportu i propozycja krótkiej rozmowy. @return array{subject: string, body: string} */
+    public function reply(Lead $lead, ?User $user = null): array
+    {
+        $brand = Setting::brand();
+        $sign = "Pozdrawiam\n".trim(($user?->name ?? '')."\n".$brand['name'].($brand['phone'] ? ' · tel. '.$brand['phone'] : '').($brand['website'] ? "\n".$brand['website'] : ''));
+        $audit = $lead->audit && $lead->audit->status === 'done' ? $lead->audit : null;
+        $body = "Dzień dobry,\n\ndziękuję za odpowiedź.\n\n".($audit
+            ? 'Raport ze strony '.$lead->host().' jest tutaj: '.route('public.web-audit', $audit->token)."\nNa górze są rzeczy najpilniejsze, niżej dokładny opis, co i jak poprawić.\n\n"
+            : "Przygotuję krótką propozycję i prześlę ją w osobnej wiadomości.\n\n")
+            ."Jeśli będzie to wygodne, chętnie omówię to w 15 minut przez telefon – proszę o numer i porę, która Państwu pasuje.\n\n{$sign}";
+        $subject = trim((string) $lead->message_subject) ?: 'Strona '.$lead->host();
+
+        return ['subject' => preg_match('/^re:/i', $subject) ? $subject : 'Re: '.$subject, 'body' => $body];
+    }
+
     /** @return array{subject: string, body: string} */
     public function draft(Lead $lead, string $variant = 'ask', ?User $user = null): array
     {

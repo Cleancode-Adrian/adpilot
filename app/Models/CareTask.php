@@ -10,9 +10,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class CareTask extends Model
 {
     protected $fillable = ['client_id', 'care_template_id', 'period', 'title', 'description', 'due_date', 'status', 'done_at', 'done_by', 'note', 'minutes', 'amount', 'invoiced_at',
-        'timer_started_at', 'source', 'requester', 'slot', 'kind', 'checklist'];
+        'timer_started_at', 'source', 'requester', 'slot', 'kind', 'checklist', 'status_sent_at'];
 
-    protected $casts = ['done_at' => 'datetime', 'invoiced_at' => 'datetime', 'amount' => 'float', 'timer_started_at' => 'datetime', 'requester' => 'array',
+    protected $casts = ['done_at' => 'datetime', 'invoiced_at' => 'datetime', 'amount' => 'float', 'timer_started_at' => 'datetime', 'status_sent_at' => 'datetime', 'requester' => 'array',
         'checklist' => 'array'];
 
     /** Statusy punktu checklisty. */
@@ -20,7 +20,7 @@ class CareTask extends Model
 
     /** Kolumny zadań na listach (w tym stoper i dane zgłaszającego). */
     public const LIST_COLUMNS = ['id', 'client_id', 'care_template_id', 'source', 'period', 'title', 'description', 'requester', 'due_date', 'status',
-        'done_at', 'done_by', 'note', 'minutes', 'timer_started_at', 'amount', 'invoiced_at', 'kind', 'checklist'];
+        'done_at', 'done_by', 'note', 'minutes', 'timer_started_at', 'amount', 'invoiced_at', 'kind', 'checklist', 'status_sent_at'];
 
     public function client(): BelongsTo
     {
