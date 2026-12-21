@@ -122,7 +122,8 @@ class BillingController extends Controller
 
     private function data(Request $request): array
     {
-        return $request->validate([
+        $data = $request->validate([
+            'end_of_month' => 'boolean',
             'type' => ['required', Rule::in(array_keys(BillingItem::TYPES))],
             'name' => 'required|string|max:255',
             'provider' => 'nullable|string|max:120',
@@ -134,5 +135,10 @@ class BillingController extends Controller
             'active' => 'boolean',
             'notes' => 'nullable|string|max:2000',
         ]);
+        if (($data['end_of_month'] ?? false) && $data['period'] !== 'once') {
+            $data['next_date'] = BillingItem::snapToMonthEnd($data['next_date'] ?? null);
+        }
+
+        return $data;
     }
 }

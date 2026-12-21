@@ -21,9 +21,9 @@ class BillingItem extends Model
 
     public const PERIOD_LABELS = ['monthly' => 'co miesiąc', 'quarterly' => 'co kwartał', 'yearly' => 'co rok', 'once' => 'jednorazowo'];
 
-    protected $fillable = ['client_id', 'type', 'name', 'provider', 'amount', 'currency', 'period', 'next_date', 'auto_renew', 'remind_days', 'reminded_for', 'active', 'notes'];
+    protected $fillable = ['client_id', 'type', 'name', 'provider', 'amount', 'currency', 'period', 'next_date', 'auto_renew', 'remind_days', 'reminded_for', 'active', 'notes', 'end_of_month'];
 
-    protected $casts = ['amount' => 'float', 'auto_renew' => 'boolean', 'active' => 'boolean', 'remind_days' => 'integer'];
+    protected $casts = ['amount' => 'float', 'auto_renew' => 'boolean', 'end_of_month' => 'boolean', 'active' => 'boolean', 'remind_days' => 'integer'];
 
     public function client(): BelongsTo
     {
@@ -47,7 +47,15 @@ class BillingItem extends Model
 
             return;
         }
-        $this->update(['next_date' => CarbonImmutable::parse($this->next_date)->addMonthsNoOverflow($months)->toDateString(), 'reminded_for' => null]);
+        $next = CarbonImmutable::parse($this->next_date)->addMonthsNoOverflow($months);
+        // rozliczane ostatniego dnia miesiąca: 30.11 → 31.12, 28.02 → 31.03
+        $this->update(['next_date' => ($this->end_of_month ? $next->endOfMonth() : $next)->toDateString(), 'reminded_for' => null]);
+    }
+
+    /** Termin pozycji rozliczanej na koniec miesiąca: ostatni dzień miesiąca podanej daty (bez daty – bieżącego). */
+    public static function snapToMonthEnd(?string $date): string
+    {
+        return ($date ? CarbonImmutable::parse($date) : CarbonImmutable::today())->endOfMonth()->toDateString();
     }
 
     public function daysLeft(): ?int

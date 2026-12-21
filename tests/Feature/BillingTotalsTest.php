@@ -71,4 +71,29 @@ class BillingTotalsTest extends TestCase
             ->assertDontSee('brutto')
             ->assertDontSee('VAT 23');
     }
+
+    public function test_end_of_month_items_stay_on_last_day(): void
+    {
+        $this->actingAs(\App\Models\User::factory()->create(['is_admin' => true]));
+        $client = \App\Models\Client::create(['name' => 'Klient', 'website_url' => 'https://klient.example', 'currency' => 'PLN']);
+        $base = ['type' => 'subscription', 'name' => 'Opieka', 'amount' => 200, 'period' => 'monthly', 'remind_days' => 14];
+
+        // zaznaczone: termin przechodzi na koniec swojego miesiąca, a „Rozliczono” na koniec następnego
+        $this->post("/clients/{$client->id}/billing", $base + ['next_date' => '2026-12-01', 'end_of_month' => true])->assertSessionHasNoErrors();
+        $item = \App\Models\BillingItem::first();
+        $this->assertSame('2026-12-31', substr((string) $item->next_date, 0, 10));
+        foreach (['2027-01-31', '2027-02-28', '2027-03-31', '2027-04-30'] as $expected) {
+            $this->post("/billing/{$item->id}/advance")->assertSessionHasNoErrors();
+            $this->assertSame($expected, substr((string) $item->refresh()->next_date, 0, 10));
+        }
+        // bez daty – koniec bieżącego miesiąca
+        $this->travelTo('2027-02-10');
+        $this->put("/billing/{$item->id}", $base + ['next_date' => null, 'end_of_month' => true])->assertSessionHasNoErrors();
+        $this->assertSame('2027-02-28', substr((string) $item->refresh()->next_date, 0, 10));
+
+        // niezaznaczone: jak dotąd, ten sam dzień miesiąca
+        $this->put("/billing/{$item->id}", $base + ['next_date' => '2027-02-15', 'end_of_month' => false])->assertSessionHasNoErrors();
+        $this->post("/billing/{$item->id}/advance");
+        $this->assertSame('2027-03-15', substr((string) $item->refresh()->next_date, 0, 10));
+    }
 }

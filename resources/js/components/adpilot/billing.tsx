@@ -19,6 +19,7 @@ export interface BillingItem {
     period: 'monthly' | 'quarterly' | 'yearly' | 'once';
     next_date: string | null;
     auto_renew: boolean;
+    end_of_month: boolean;
     remind_days: number;
     active: boolean;
     notes: string | null;
@@ -27,7 +28,7 @@ export interface BillingItem {
     client?: { id: number; name: string };
 }
 
-type Form = Pick<BillingItem, 'type' | 'name' | 'provider' | 'period' | 'next_date' | 'auto_renew' | 'remind_days' | 'notes'> & {
+type Form = Pick<BillingItem, 'type' | 'name' | 'provider' | 'period' | 'next_date' | 'auto_renew' | 'end_of_month' | 'remind_days' | 'notes'> & {
     amount: string;
     active: boolean;
 };
@@ -126,6 +127,7 @@ export function BillingForm({
         period: item?.period ?? 'monthly',
         next_date: item?.next_date?.slice(0, 10) ?? '',
         auto_renew: item?.auto_renew ?? false,
+        end_of_month: item?.end_of_month ?? false,
         remind_days: item?.remind_days ?? 14,
         notes: item?.notes ?? '',
         active: item?.active ?? true,
@@ -202,6 +204,12 @@ export function BillingForm({
                 <label className="flex items-end gap-2 pb-2 text-sm">
                     <input type="checkbox" checked={f.auto_renew} onChange={(e) => set('auto_renew', e.target.checked)} /> Odnawia się automatycznie
                 </label>
+                {f.period !== 'once' && (
+                    <label className="flex items-end gap-2 pb-2 text-sm" title="Termin zawsze wypada ostatniego dnia miesiąca">
+                        <input type="checkbox" checked={f.end_of_month} onChange={(e) => set('end_of_month', e.target.checked)} /> Rozliczam
+                        ostatniego dnia miesiąca
+                    </label>
+                )}
             </div>
             <Input
                 value={f.notes ?? ''}
@@ -247,6 +255,7 @@ export function BillingRow({
                         {types[item.type]}
                         {item.provider && ` · ${item.provider}`}
                         {item.auto_renew && ' · auto-odnowienie'}
+                        {item.end_of_month && ' · rozliczane ostatniego dnia miesiąca'}
                     </span>
                 </div>
                 {showClient && item.client && (
