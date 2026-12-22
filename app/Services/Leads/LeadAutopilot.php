@@ -90,7 +90,7 @@ class LeadAutopilot
             try {
                 if (! $lead->message_body) {
                     $draft = (LeadAiWriter::autoEnabled() ? app(LeadAiWriter::class)->write($lead->load('audit'), $variant) : null) ?? $this->message->draft($lead, $variant);
-                    $lead->update(['message_subject' => $draft['subject'], 'message_body' => $draft['body']]);
+                    $lead->update(['message_subject' => $draft['subject'], 'message_body' => $draft['body'], 'attach_report' => $draft['attach_report']]);
                 }
                 $this->mailer->send($lead, true);
                 $out['sent']++;

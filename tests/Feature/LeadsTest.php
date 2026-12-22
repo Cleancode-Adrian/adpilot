@@ -67,13 +67,15 @@ class LeadsTest extends TestCase
         $this->assertNotEmpty($alfa->hooks);
         $this->assertSame('biuro@kancelaria.example', $alfa->email);
 
-        // szkic wiadomości: pytanie o zgodę (bez linku) i wersja z linkiem do raportu
+        // szkic wiadomości: pytanie o zgodę (bez linku) i wersja z raportem PDF w załączniku
         $this->post("/leads/{$alfa->id}/message", ['variant' => 'ask']);
         $this->assertStringContainsString('Czy mogę go Państwu przesłać?', $alfa->refresh()->message_body);
         $this->assertStringNotContainsString('/audyt/', $alfa->message_body);
         $this->post("/leads/{$alfa->id}/message", ['variant' => 'report']);
         $alfa->refresh();
-        $this->assertStringContainsString(route('public.web-audit', $alfa->audit->token), $alfa->message_body);
+        $this->assertStringNotContainsString('/audyt/', $alfa->message_body);
+        $this->assertStringContainsString('w załączniku (PDF)', $alfa->message_body);
+        $this->assertTrue($alfa->attach_report);
         $this->assertStringContainsString('– '.$alfa->hooks[0], $alfa->message_body);
         $this->assertStringContainsString('Adrian', $alfa->message_body);
 

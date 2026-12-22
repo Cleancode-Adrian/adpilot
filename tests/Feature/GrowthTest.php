@@ -80,12 +80,13 @@ class GrowthTest extends TestCase
         $this->assertSame(0, LeadMailer::sentToday());
 
         // audyt gotowy → raport do osoby z formularza, lead „wysłano”, powiadomienie dla administratora
-        $lead->audit->update(['status' => 'done', 'score' => 61, 'finished_at' => now(), 'report' => $this->audit(['url' => 'https://x.example'])->report]);
+        $lead->audit->update(['status' => 'done', 'score' => 61, 'finished_at' => now()]);
         $lead->update(['hooks' => ['Brak certyfikatu SSL']]);
         app(PublicAuditForm::class)->deliver($lead->fresh());
         $lead->refresh();
         $this->assertSame('contacted', $lead->status);
         $this->assertNotNull($lead->report_sent_at);
+        $this->assertNotNull($lead->contacted_at, 'raport PDF powstał i został wysłany');
         $this->assertSame(0, LeadMailer::sentToday(), 'raport na prośbę nie zużywa limitu pierwszych wiadomości');
         Mail::assertSent(ClientAlertMail::class, fn ($m) => str_contains($m->title, 'firma.example'));
         // drugi raz nic nie wysyła
@@ -155,7 +156,8 @@ class GrowthTest extends TestCase
         $this->assertStringContainsString('więcej nie napiszę', $ask['body']);
         $this->assertStringNotContainsString('/audyt/', $ask['body']);
         $report = $writer->assemble($text, $lead, 'report');
-        $this->assertStringContainsString('/audyt/'.$audit->token, $report['body']);
+        $this->assertStringContainsString('w załączniku (PDF)', $report['body']);
+        $this->assertSame([false, true], [$ask['attach_report'], $report['attach_report']]);
         $this->assertStringContainsString('Pozdrawiam', $report['body']);
 
         // link wstawiony przez model, brak tematu albo zbyt krótka treść → szablon
@@ -291,5 +293,48 @@ class GrowthTest extends TestCase
         $this->assertSame(3, VisualCheck::count());
         $this->assertDatabaseMissing('visual_checks', ['url' => 'https://sklep.example/oferta']);
         VisualCheck::all()->each(fn ($c) => $checker->forget($c));
+    }
+
+    public function test_report_goes_as_pdf_attachment_with_short_signature(): void
+    {
+        config(['mail.default' => 'array', 'adpilot.leads.from_address' => 'biuro@agencja.example']);
+        $user = $this->admin();
+        $this->actingAs($user);
+        Setting::put(['agency_name' => 'Marka AS', 'agency_sign_name' => 'Marka', 'agency_phone' => '600 000 000']);
+        $audit = $this->audit(['report' => null]); // raport złożony z wyników technicznych
+        $lead = Lead::create(['name' => 'Firma', 'website_url' => 'https://firma.example', 'email' => 'a@firma.example', 'source' => 'manual', 'status' => 'new',
+            'web_audit_id' => $audit->id, 'score' => 50, 'hooks' => ['Brak certyfikatu SSL']]);
+        $sent = fn () => app('mailer')->getSymfonyTransport()->messages()->map->getOriginalMessage();
+
+        $this->post("/leads/{$lead->id}/message", ['variant' => 'report'])->assertSessionHasNoErrors();
+        $this->assertStringContainsString($user->name."\nMarka · tel. 600 000 000", $lead->refresh()->message_body);
+        $this->assertStringNotContainsString('Marka AS', $lead->message_body);
+
+        // audyt w toku → nic nie wychodzi, lead zostaje nowy
+        $audit->update(['status' => 'running']);
+        $this->post("/leads/{$lead->id}/send")->assertSessionHasErrors('send');
+        $this->assertSame('new', $lead->refresh()->status);
+        $this->assertCount(0, $sent());
+
+        $audit->update(['status' => 'done']);
+        $this->post("/leads/{$lead->id}/send")->assertSessionHasNoErrors();
+        $file = $sent()->last()->getAttachments()[0];
+        $this->assertStringStartsWith('%PDF', $file->getBody());
+        $this->assertSame('audyt-firma-example-'.$audit->created_at->format('Y-m-d').'.pdf', $file->getFilename());
+
+        // odpowiedź: raport w załączniku, a po odznaczeniu – bez niego
+        $lead->update(['status' => 'replied']);
+        $this->post("/leads/{$lead->id}/reply-draft")->assertSessionHasNoErrors();
+        $this->assertTrue($lead->refresh()->attach_report);
+        $this->patch("/leads/{$lead->id}", ['attach_report' => false])->assertSessionHasNoErrors();
+        $this->post("/leads/{$lead->id}/reply")->assertSessionHasNoErrors();
+        $this->assertCount(0, $sent()->last()->getAttachments());
+
+        // formularz darmowego audytu też wysyła PDF
+        $lead->update(['consent_at' => now(), 'report_sent_at' => null]);
+        app(PublicAuditForm::class)->deliver($lead->fresh());
+        $form = $sent()->first(fn ($m) => str_contains((string) $m->getSubject(), 'Audyt strony firma.example'));
+        $this->assertCount(1, $form->getAttachments());
+        $this->assertStringNotContainsString('/audyt/', $form->getTextBody());
     }
 }

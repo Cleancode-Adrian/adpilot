@@ -91,6 +91,7 @@ class AdminController extends Controller
     {
         $data = $request->validate([
             'agency_name' => 'required|string|max:100',
+            'agency_sign_name' => 'nullable|string|max:100',
             'agency_email' => 'nullable|email',
             'agency_phone' => 'nullable|string|max:40',
             'agency_website' => 'nullable|string|max:150',

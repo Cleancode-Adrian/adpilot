@@ -41,10 +41,11 @@ class LeadController extends Controller
             ->orderByRaw('report_viewed_at is null')->orderByDesc('score')->orderByDesc('id')->limit(300)->get()
             ->map(fn (Lead $l) => [
                 ...$l->only(['id', 'name', 'industry', 'city', 'address', 'phone', 'email', 'website_url', 'source', 'maps_url', 'rating', 'reviews', 'status',
-                    'score', 'hooks', 'message_subject', 'message_body', 'notes', 'contacted_at', 'followup_at', 'report_viewed_at', 'report_views', 'client_id',
+                    'score', 'hooks', 'message_subject', 'message_body', 'attach_report', 'notes', 'contacted_at', 'followup_at', 'report_viewed_at', 'report_views', 'client_id',
                     'tech', 'platform', 'replied_at', 'reply_excerpt', 'opted_out', 'contact_name', 'consent_at']),
                 'audit' => $l->audit ? ['id' => $l->audit->id, 'status' => $l->audit->status, 'score' => $l->audit->score,
-                    'url' => $l->audit->status === 'done' ? route('public.web-audit', $l->audit->token) : null] : null,
+                    'url' => $l->audit->status === 'done' ? route('public.web-audit', $l->audit->token) : null,
+                    'pdf_url' => $l->audit->status === 'done' ? route('public.web-audit.pdf', $l->audit->token) : null] : null,
             ]);
 
         return Inertia::render('leads/index', [
@@ -155,7 +156,7 @@ class LeadController extends Controller
             'email' => 'sometimes|nullable|email|max:190', 'phone' => 'sometimes|nullable|string|max:60',
             'notes' => 'sometimes|nullable|string|max:5000',
             'message_subject' => 'sometimes|nullable|string|max:255', 'message_body' => 'sometimes|nullable|string|max:10000',
-            'followup' => ['sometimes', Rule::in(['later', 'off'])],
+            'attach_report' => 'sometimes|boolean', 'followup' => ['sometimes', Rule::in(['later', 'off'])],
         ]);
         if (($data['status'] ?? null) === 'contacted' && ! $lead->contacted_at) {
             $data += ['contacted_at' => now(), 'followup_at' => now()->addDays((int) config('adpilot.leads.followup_days'))];
@@ -193,7 +194,7 @@ class LeadController extends Controller
         $data = $request->validate(['variant' => ['required', Rule::in(array_keys(LeadMessage::VARIANTS))], 'ai' => 'sometimes|boolean']);
         $ai = ! empty($data['ai']) ? app(LeadAiWriter::class)->write($lead->load('audit'), $data['variant'], $request->user()) : null;
         $draft = $ai ?? $message->draft($lead, $data['variant'], $request->user());
-        $lead->update(['message_subject' => $draft['subject'], 'message_body' => $draft['body']]);
+        $lead->update(['message_subject' => $draft['subject'], 'message_body' => $draft['body'], 'attach_report' => $draft['attach_report']]);
 
         return ! empty($data['ai']) && ! $ai
             ? back()->with('error', 'AI nie przygotowało wiadomości (brak klucza, ustaleń z audytu albo błąd połączenia) – wstawiłem szablon.')
@@ -230,7 +231,7 @@ class LeadController extends Controller
     {
         $ai = $request->boolean('ai') ? app(LeadAiWriter::class)->write($lead->load('audit'), 'reply', $request->user()) : null;
         $draft = $ai ?? $message->reply($lead->load('audit'), $request->user());
-        $lead->update(['message_subject' => $draft['subject'], 'message_body' => $draft['body']]);
+        $lead->update(['message_subject' => $draft['subject'], 'message_body' => $draft['body'], 'attach_report' => $draft['attach_report']]);
 
         return $request->boolean('ai') && ! $ai
             ? back()->with('error', 'AI nie przygotowało odpowiedzi – wstawiłem szablon.')

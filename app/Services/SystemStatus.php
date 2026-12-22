@@ -73,16 +73,16 @@ class SystemStatus
         $add('Poczta', 'Wysyłka e-maili', in_array($mailer, ['log', 'array'], true) ? 'warn' : 'ok', "MAIL_MAILER=$mailer, nadawca: ".config('mail.from.address'),
             'Ustaw SMTP (MAIL_MAILER=smtp, MAIL_HOST, MAIL_USERNAME, MAIL_PASSWORD, MAIL_FROM_ADDRESS). Teraz maile trafiają tylko do logu.');
 
-        // --- Zewnętrzne usługi
-        $add('Google', 'Aplikacja OAuth Google', GoogleAuth::configured() ? 'ok' : 'fail',
+        // --- Zewnętrzne usługi (nieustawione = „nie połączono”, nie awaria: znaczek w menu ich nie liczy; błędy połączonych kont pokazuje integrations())
+        $add('Google', 'Aplikacja OAuth Google', GoogleAuth::configured() ? 'ok' : 'none',
             GoogleAuth::configured() ? 'GOOGLE_CLIENT_ID ustawiony' : 'Brak GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET',
             'Google Cloud Console → Dane logowania → Identyfikator klienta OAuth (aplikacja internetowa).');
-        $add('Google', 'Developer token Google Ads', config('adpilot.google.ads_developer_token') ? 'ok' : 'fail',
+        $add('Google', 'Developer token Google Ads', config('adpilot.google.ads_developer_token') ? 'ok' : 'none',
             config('adpilot.google.ads_developer_token') ? 'Ustawiony, API '.config('adpilot.google.ads_api_version') : 'Brak GOOGLE_ADS_DEVELOPER_TOKEN',
             'Konto MCC → Narzędzia → Centrum API → wniosek o Basic access.');
-        $add('Google', 'Konto MCC (login-customer-id)', config('adpilot.google.ads_login_customer_id') ? 'ok' : 'warn',
+        $add('Google', 'Konto MCC (login-customer-id)', config('adpilot.google.ads_login_customer_id') ? 'ok' : 'none',
             config('adpilot.google.ads_login_customer_id') ?: 'Nie ustawiono', 'Wpisz ID konta menedżera bez myślników do GOOGLE_ADS_LOGIN_CUSTOMER_ID.');
-        $add('Meta', 'Aplikacja Meta', MetaConnector::configured() ? 'ok' : 'fail',
+        $add('Meta', 'Aplikacja Meta', MetaConnector::configured() ? 'ok' : 'none',
             MetaConnector::configured() ? 'META_APP_ID ustawiony, Graph '.config('adpilot.meta.graph_version') : 'Brak META_APP_ID / META_APP_SECRET',
             'developers.facebook.com → aplikacja typu Firma → Marketing API + Facebook Login for Business.');
         $add('AI', 'Komentarze AI (Anthropic)', config('adpilot.ai.api_key') ? 'ok' : 'warn',

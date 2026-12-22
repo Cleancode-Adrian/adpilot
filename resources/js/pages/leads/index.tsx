@@ -48,6 +48,7 @@ interface Lead {
     hooks: string[] | null;
     message_subject: string | null;
     message_body: string | null;
+    attach_report: boolean;
     notes: string | null;
     contacted_at: string | null;
     followup_at: string | null;
@@ -61,7 +62,7 @@ interface Lead {
     opted_out: boolean;
     contact_name: string | null;
     consent_at: string | null;
-    audit: { id: number; status: 'pending' | 'running' | 'done' | 'failed'; score: number | null; url: string | null } | null;
+    audit: { id: number; status: 'pending' | 'running' | 'done' | 'failed'; score: number | null; url: string | null; pdf_url: string | null } | null;
 }
 
 const short = (url: string) => url.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '');
@@ -124,7 +125,7 @@ function LeadRow({
                 setBody(fresh?.message_body ?? '');
             },
         });
-    const patch = (data: Record<string, string | null>) => router.patch(`/leads/${lead.id}`, data, { preserveScroll: true, preserveState: true });
+    const patch = (data: Record<string, string | boolean | null>) => router.patch(`/leads/${lead.id}`, data, { preserveScroll: true, preserveState: true });
     const post = (path: string, data: Record<string, string> = {}, onSuccess?: () => void) =>
         router.post(`/leads/${lead.id}/${path}`, data, { preserveScroll: true, onSuccess });
     const followupDue = lead.status === 'contacted' && !!lead.followup_at && new Date(lead.followup_at) <= new Date();
@@ -234,7 +235,7 @@ function LeadRow({
                                     <Button
                                         variant="outline"
                                         size="sm"
-                                        title="Claude pisze wiadomość pod tę firmę na podstawie audytu (płatne zapytanie do API). Link, zdanie o rezygnacji i podpis dodaje panel."
+                                        title="Claude pisze wiadomość pod tę firmę na podstawie audytu (płatne zapytanie do API). Zdanie o raporcie, zdanie o rezygnacji i podpis dodaje panel."
                                         onClick={() => (!body || confirm('Zastąpić obecną treść wiadomością napisaną przez AI?')) && draft('message', { variant, ai: true })}
                                     >
                                         <Sparkles className="size-4" /> Napisz z AI
@@ -271,6 +272,24 @@ function LeadRow({
                             className="border-input bg-background w-full rounded-md border px-3 py-2 text-sm"
                             aria-label="Treść wiadomości"
                         />
+                        {(audited || lead.attach_report) && (lead.status === 'new' || lead.status === 'replied') && (
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                                <label className="inline-flex items-center gap-2">
+                                    <input
+                                        type="checkbox"
+                                        checked={lead.attach_report}
+                                        onChange={(e) => patch({ attach_report: e.target.checked })}
+                                    />
+                                    Dołącz raport PDF
+                                </label>
+                                {lead.audit?.pdf_url && (
+                                    <a href={lead.audit.pdf_url} className="text-muted-foreground text-xs underline">
+                                        pobierz i sprawdź plik
+                                    </a>
+                                )}
+                                {!audited && <span className="text-muted-foreground text-xs">raport będzie gotowy po zakończeniu audytu</span>}
+                            </div>
+                        )}
                         <InputError message={errors?.send} />
                         <div className="flex flex-wrap items-center gap-2">
                             {lead.status === 'new' && (
@@ -284,7 +303,10 @@ function LeadRow({
                                         <Send className="size-4" /> Wyślij
                                     </Button>
                                     <Button variant="outline" size="sm" asChild>
-                                        <a href={`mailto:${email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`}>
+                                        <a
+                                            title={lead.attach_report ? 'Załącznika nie da się przekazać do programu pocztowego – pobierz PDF i dodaj go ręcznie' : undefined}
+                                            href={`mailto:${email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`}
+                                        >
                                             <Mail className="size-4" /> Otwórz w poczcie
                                         </a>
                                     </Button>

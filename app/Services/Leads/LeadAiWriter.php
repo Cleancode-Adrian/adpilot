@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\Log;
 
 /**
  * Wiadomość do firmy pisana przez Claude – pod konkretną stronę, na podstawie ustaleń z audytu.
- * Model pisze tylko środek wiadomości; link do raportu, zdanie o rezygnacji z kontaktu i podpis dokleja kod,
+ * Model pisze tylko środek wiadomości; zdanie o raporcie w załączniku, zdanie o rezygnacji z kontaktu i podpis dokleja kod,
  * więc nie mogą zniknąć ani zostać przeinaczone. Bez klucza API albo przy błędzie zwraca null (zostaje szablon).
  */
 class LeadAiWriter
@@ -27,7 +27,7 @@ class LeadAiWriter
     - Bez nachalnej sprzedaży, bez wykrzykników, bez zwrotów typu „mam nadzieję, że ta wiadomość zastaje Państwa w dobrym zdrowiu”. Forma „Państwo”.
     - Długość: 60–110 słów. Zwykły tekst, bez Markdownu, bez list numerowanych (myślniki są w porządku).
     - Zacznij od „Dzień dobry,”. Nie pisz podpisu, pozdrowień ani informacji o rezygnacji z wiadomości – zostaną dodane osobno.
-    - Nie wklejaj żadnych linków – link do raportu zostanie dodany osobno.
+    - Nie wklejaj żadnych linków i nie pisz o załączniku – zdanie o raporcie w załączniku zostanie dodane osobno.
     - Zakończ jednym pytaniem zgodnym z polem "cel".
 
     Format odpowiedzi (dokładnie):
@@ -49,7 +49,7 @@ class LeadAiWriter
 
     /**
      * @param  'ask'|'report'|'reply'  $variant
-     * @return array{subject: string, body: string}|null
+     * @return array{subject: string, body: string, attach_report: bool}|null
      */
     public function write(Lead $lead, string $variant, ?User $user = null): ?array
     {
@@ -74,7 +74,7 @@ class LeadAiWriter
             'wynik_audytu_na_100' => $audit?->score,
             'odpowiedz_firmy' => $variant === 'reply' ? mb_strimwidth((string) $lead->reply_excerpt, 0, 600, '…') : null,
             'cel' => match ($variant) {
-                'report' => 'pierwsza wiadomość; raport jest gotowy i link zostanie dodany pod treścią – zapytaj, czy chcą omówić go w 15 minut przez telefon',
+                'report' => 'pierwsza wiadomość; raport jest gotowy i zostanie dołączony do wiadomości jako PDF – zapytaj, czy chcą omówić go w 15 minut przez telefon',
                 'reply' => 'odpowiedź firmie, która odpisała na pierwszą wiadomość; podziękuj, odnieś się do jej odpowiedzi, zaproponuj 15 minut rozmowy i poproś o numer oraz dogodną porę',
                 default => 'pierwsza wiadomość; zapytaj, czy możesz przesłać bezpłatny raport z opisem, co i jak poprawić',
             },
@@ -118,17 +118,15 @@ class LeadAiWriter
         if (mb_strlen($body) < 120 || mb_strlen($body) > 1600 || preg_match('~https?://|www\.~i', $body) || ! str_starts_with($body, 'Dzień dobry')) {
             return null;
         }
-        $brand = Setting::brand();
-        $sign = "Pozdrawiam\n".trim(($user?->name ?? '')."\n".$brand['name'].($brand['phone'] ? ' · tel. '.$brand['phone'] : '').($brand['website'] ? "\n".$brand['website'] : ''));
         $audit = $lead->audit && $lead->audit->status === 'done' ? $lead->audit : null;
-        $link = in_array($variant, ['report', 'reply'], true) && $audit
-            ? "\n\nRaport z opisem, co i jak poprawić: ".route('public.web-audit', $audit->token) : '';
+        $attach = in_array($variant, ['report', 'reply'], true) && $audit;
+        $report = $attach ? "\n\nRaport z opisem, co i jak poprawić, przesyłam w załączniku (PDF)." : '';
         $stop = $variant === 'reply' ? '' : "\n\nJeśli nie chce Pan/Pani dostawać ode mnie wiadomości, proszę o krótką odpowiedź – więcej nie napiszę.";
         if ($variant === 'reply') {
             $prev = trim((string) $lead->message_subject) ?: 'Strona '.$lead->host();
             $subject = preg_match('/^re:/i', $prev) ? $prev : 'Re: '.$prev;
         }
 
-        return ['subject' => $subject, 'body' => $body.$link.$stop."\n\n".$sign];
+        return ['subject' => $subject, 'body' => $body.$report.$stop."\n\n".Setting::signature($user), 'attach_report' => $attach];
     }
 }

@@ -95,6 +95,7 @@ export default function AgencySettings({
 }) {
     const form = useForm({
         agency_name: brand.name ?? '',
+        agency_sign_name: settings.agency_sign_name ?? '',
         agency_email: settings.agency_email ?? brand.email ?? '',
         agency_phone: settings.agency_phone ?? '',
         agency_website: settings.agency_website ?? '',
@@ -106,7 +107,7 @@ export default function AgencySettings({
         remove_logo: false as boolean,
     });
 
-    const field = (name: 'agency_name' | 'agency_email' | 'agency_phone' | 'agency_website', label: string, placeholder = '') => (
+    const field = (name: 'agency_name' | 'agency_sign_name' | 'agency_email' | 'agency_phone' | 'agency_website', label: string, placeholder = '') => (
         <div className="grid gap-1.5">
             <Label htmlFor={name}>{label}</Label>
             <Input id={name} value={form.data[name]} placeholder={placeholder} onChange={(e) => form.setData(name, e.target.value)} />
@@ -134,6 +135,7 @@ export default function AgencySettings({
                 <Section title="Dane agencji">
                     <div className="grid gap-4 sm:grid-cols-2">
                         {field('agency_name', 'Nazwa agencji', 'np. CleanCode AS')}
+                        {field('agency_sign_name', 'Nazwa w podpisie maili do firm', 'puste = nazwa agencji')}
                         {field('agency_email', 'E-mail kontaktowy', 'biuro@twojadomena.pl')}
                         {field('agency_phone', 'Telefon')}
                         {field('agency_website', 'Strona www', 'https://…')}

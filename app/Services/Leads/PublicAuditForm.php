@@ -87,20 +87,16 @@ class PublicAuditForm
         if (! $audit || ! in_array($audit->status, ['done', 'failed'], true)) {
             return;
         }
-        $brand = Setting::brand();
         $sent = false;
         if ($audit->status === 'done') {
             $hooks = array_slice(array_values(array_filter((array) $lead->hooks, fn ($h) => ! str_contains((string) $h, 'nie udało się sprawdzić'))), 0, 3);
-            $body = "Dzień dobry,\n\nraport z audytu strony {$lead->host()} jest gotowy:\n".route('public.web-audit', $audit->token)."\n\n"
+            $body = "Dzień dobry,\n\nraport z audytu strony {$lead->host()} jest gotowy – przesyłam go w załączniku (PDF).\n\n"
                 .($hooks ? "Najważniejsze rzeczy do poprawy:\n".implode("\n", array_map(fn ($h) => '– '.$h, $hooks))."\n\n" : '')
                 ."Na górze raportu są sprawy najpilniejsze, niżej dokładny opis, co i jak poprawić. Jeśli będzie to wygodne, chętnie omówię go w 15 minut przez telefon.\n\n"
-                ."Pozdrawiam\n".trim($brand['name'].($brand['phone'] ? ' · tel. '.$brand['phone'] : '').($brand['website'] ? "\n".$brand['website'] : ''))
+                .Setting::signature()
                 ."\n\nWiadomość wysłana na prośbę złożoną w formularzu audytu. Aby wycofać zgodę na kontakt, wystarczy odpowiedzieć na tę wiadomość.";
             try {
-                $from = LeadMailer::from();
-                $name = config('adpilot.leads.from_name') ?: $brand['name'];
-                Mail::mailer(LeadMailer::dedicated() ? 'leads' : config('mail.default'))
-                    ->raw($body, fn ($m) => $m->to($lead->email)->from($from, $name)->replyTo($from, $name)->subject('Audyt strony '.$lead->host().' – raport'));
+                app(LeadMailer::class)->deliver($lead, 'Audyt strony '.$lead->host().' – raport', $body, true);
                 $sent = true;
             } catch (Throwable $e) {
                 Log::warning('Public audit mail failed: '.$e->getMessage());

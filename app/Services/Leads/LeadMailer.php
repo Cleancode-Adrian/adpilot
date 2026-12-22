@@ -4,7 +4,9 @@ namespace App\Services\Leads;
 
 use App\Models\Lead;
 use App\Models\Setting;
+use App\Services\WebAudit\AuditPresenter;
 use Illuminate\Support\Facades\Mail;
+use RuntimeException;
 
 /**
  * Wysyłka pierwszej wiadomości do firmy – z osobnej skrzynki sprzedażowej (LEADS_MAIL_* w .env),
@@ -44,21 +46,36 @@ class LeadMailer
     /** Odpowiedź w rozmowie, która już trwa – nie liczy się do dziennego limitu pierwszych wiadomości. */
     public function sendReply(Lead $lead, string $subject, string $body): void
     {
-        $from = self::from();
-        $name = config('adpilot.leads.from_name') ?: Setting::brand()['name'];
-        Mail::mailer(self::dedicated() ? 'leads' : config('mail.default'))
-            ->raw($body, fn ($m) => $m->to($lead->email)->from($from, $name)->replyTo($from, $name)->subject($subject));
-        $lead->update(['followup_at' => now()->addDays(3), 'notes' => trim($lead->notes."\n".now()->format('d.m.Y').': wysłano odpowiedź z raportem.')]);
+        $this->deliver($lead, $subject, $body, $lead->attach_report);
+        $lead->update(['followup_at' => now()->addDays(3), 'notes' => trim($lead->notes."\n".now()->format('d.m.Y').': wysłano odpowiedź'.($lead->attach_report ? ' z raportem' : '').'.')]);
     }
 
     public function send(Lead $lead, bool $auto = false): void
     {
-        $from = self::from();
-        $name = config('adpilot.leads.from_name') ?: Setting::brand()['name'];
-        Mail::mailer(self::dedicated() ? 'leads' : config('mail.default'))
-            ->raw((string) $lead->message_body, fn ($m) => $m->to($lead->email)->from($from, $name)->replyTo($from, $name)
-                ->subject($lead->message_subject ?: 'Strona '.$lead->host()));
+        $this->deliver($lead, $lead->message_subject ?: 'Strona '.$lead->host(), (string) $lead->message_body, $lead->attach_report);
         $lead->update(['status' => 'contacted', 'contacted_at' => now(), 'sent_auto' => $auto,
             'followup_at' => now()->addDays((int) config('adpilot.leads.followup_days'))]);
+    }
+
+    /** Sama wysyłka, opcjonalnie z raportem PDF. Bez gotowego raportu nic nie wychodzi – treść mówi o załączniku. */
+    public function deliver(Lead $lead, string $subject, string $body, bool $attachReport): void
+    {
+        $pdf = null;
+        if ($attachReport) {
+            $audit = $lead->audit()->first();
+            if (! $audit || $audit->status !== 'done') {
+                throw new RuntimeException('raport PDF nie jest gotowy – poczekaj na koniec audytu albo odznacz załącznik.');
+            }
+            $presenter = app(AuditPresenter::class);
+            $pdf = [$presenter->pdf($audit)->output(), AuditPresenter::fileName($audit)];
+        }
+        $from = self::from();
+        $name = config('adpilot.leads.from_name') ?: Setting::brand()['name'];
+        Mail::mailer(self::dedicated() ? 'leads' : config('mail.default'))->raw($body, function ($m) use ($lead, $from, $name, $subject, $pdf) {
+            $m->to($lead->email)->from($from, $name)->replyTo($from, $name)->subject($subject);
+            if ($pdf) {
+                $m->attachData($pdf[0], $pdf[1], ['mime' => 'application/pdf']);
+            }
+        });
     }
 }

@@ -25,6 +25,7 @@ class Setting extends Model
         'agency_email' => null,
         'agency_phone' => null,
         'agency_website' => null,
+        'agency_sign_name' => null,     // nazwa w podpisie maili do firm; pusta = agency_name
         'agency_logo' => null,          // ścieżka w storage/app/public
         'brand_color' => '#2a78d6',
         'report_footer' => null,
@@ -89,6 +90,15 @@ class Setting extends Model
         $agency = $client?->agency;
 
         return $agency && $agency->white_label ? $agency->brand() : static::brand() + ['white_label' => false];
+    }
+
+    /** Podpis pod wiadomościami do firm: osoba, nazwa (może być krótsza niż w raportach), telefon, strona. */
+    public static function signature(?User $user = null): string
+    {
+        $brand = static::brand();
+
+        return "Pozdrawiam\n".trim(($user?->name ?? '')."\n".(static::get('agency_sign_name') ?: $brand['name'])
+            .($brand['phone'] ? ' · tel. '.$brand['phone'] : '').($brand['website'] ? "\n".$brand['website'] : ''));
     }
 
     /** Dane marki używane w panelu, raportach i mailach. */

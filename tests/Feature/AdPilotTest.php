@@ -249,6 +249,12 @@ class AdPilotTest extends TestCase
         $checks = collect(app(\App\Services\SystemStatus::class)->checks())->keyBy('label');
         $this->assertSame('ok', $checks['Harmonogram (cron)']['status']);
         $this->assertContains($checks['Kolejka (worker)']['status'], ['ok', 'warn']);
+
+        // nieustawione integracje reklamowe to nie awaria – znaczek w menu ich nie liczy
+        config(['adpilot.google.ads_developer_token' => null]);
+        $status = app(\App\Services\SystemStatus::class);
+        $this->assertSame('none', collect($status->checks())->keyBy('label')['Developer token Google Ads']['status']);
+        $this->assertSame(0, $status->problemCount());
     }
 
     public function test_platform_is_not_detected_from_page_text(): void
