@@ -3,6 +3,12 @@
 User-agent: *
 Disallow: /
 
+# Podgląd linków do publicznych testów na Facebooku i w Messengerze
+User-agent: facebookexternalhit
+Allow: /test/
+Allow: /darmowy-audyt
+Disallow: /
+
 # Boty AI (trening modeli i wyszukiwarki AI)
 User-agent: GPTBot
 User-agent: ChatGPT-User

@@ -69,7 +69,7 @@ class GrowthTest extends TestCase
         $this->assertSame(0, Lead::count());
 
         $this->post('/darmowy-audyt', ['url' => 'www.firma.example/oferta', 'email' => 'jan@firma.example', 'name' => 'Jan', 'consent' => '1'])
-            ->assertOk()->assertSee('audyt właśnie się wykonuje');
+            ->assertRedirect(Lead::sole()->publicUrl());
         $lead = Lead::sole();
         $this->assertSame(['form', 'new', 'https://www.firma.example', 'Jan'], [$lead->source, $lead->status, $lead->website_url, $lead->contact_name]);
         $this->assertNotNull($lead->consent_at);
@@ -94,7 +94,7 @@ class GrowthTest extends TestCase
         Mail::assertSent(ClientAlertMail::class, 1);
 
         // ta sama firma zgłasza się ponownie ze świeżym audytem – bez nowego audytu, raport od razu
-        $this->post('/darmowy-audyt', ['url' => 'firma.example', 'email' => 'anna@firma.example', 'consent' => '1'])->assertOk();
+        $this->post('/darmowy-audyt', ['url' => 'firma.example', 'email' => 'anna@firma.example', 'consent' => '1'])->assertRedirect($lead->publicUrl());
         $this->assertSame(1, Lead::count());
         $this->assertSame('anna@firma.example', $lead->fresh()->email);
         Queue::assertPushed(RunWebAuditJob::class, 1);

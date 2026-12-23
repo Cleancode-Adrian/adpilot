@@ -33,7 +33,7 @@ class LeadMessage
     public function draft(Lead $lead, string $variant = 'ask', ?User $user = null): array
     {
         $host = $lead->host();
-        $hooks = array_values(array_filter((array) $lead->hooks, fn ($h) => ! str_contains($h, 'nie udało się sprawdzić')));
+        $hooks = $lead->realHooks();
         $sign = Setting::signature($user);
         $stop = 'Jeśli nie chce Pan/Pani dostawać ode mnie wiadomości, proszę o krótką odpowiedź – więcej nie napiszę.';
         $audit = $lead->audit && $lead->audit->status === 'done' ? $lead->audit : null;
@@ -58,14 +58,14 @@ class LeadMessage
         $pitch = ($p = LeadTech::pitch($lead->tech)) ? $p."\n\n" : '';
         $attach = $variant === 'report' && $audit;
         if ($attach) {
-            $body = "Dzień dobry,\n\nprzygotowałem bezpłatny przegląd strony {$host}. Najważniejsze rzeczy do poprawy:\n{$list}\n\n"
+            $body = "Dzień dobry,\n\nprzygotowałem bezpłatny przegląd strony {$host}. ".(count($hooks) > 1 ? 'Najważniejsze rzeczy do poprawy:' : 'Najważniejsza rzecz do poprawy:')."\n{$list}\n\n"
                 ."Pełny raport z opisem, co i jak poprawić, przesyłam w załączniku (PDF).\n\n"
                 .$pitch."Jeśli będą Państwo chcieli, chętnie omówię go w 15 minut przez telefon.\n\n{$stop}\n\n{$sign}";
         } else {
-            $body = "Dzień dobry,\n\nprzeglądałem stronę {$host}".($hooks ? " i zauważyłem kilka rzeczy, które warto poprawić, m.in.:\n".$list."\n\n" : ".\n\n")
+            $body = "Dzień dobry,\n\nprzeglądałem stronę {$host}".($hooks ? (count($hooks) > 1 ? ' i zauważyłem kilka rzeczy, które warto poprawić, m.in.:' : ' i zauważyłem rzecz, którą warto poprawić:')."\n".$list."\n\n" : ".\n\n")
                 .$pitch."Przygotowałem bezpłatny raport z opisem, co i jak poprawić. Czy mogę go Państwu przesłać?\n\n{$stop}\n\n{$sign}";
         }
 
-        return ['subject' => 'Strona '.$host.' – kilka rzeczy do poprawy', 'body' => $body, 'attach_report' => $attach];
+        return ['subject' => 'Strona '.$host.(count($hooks) > 1 ? ' – kilka rzeczy do poprawy' : ' – rzecz do poprawy'), 'body' => $body, 'attach_report' => $attach];
     }
 }

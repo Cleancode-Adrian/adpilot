@@ -9,6 +9,7 @@ import { Trash2 } from 'lucide-react';
 
 export interface LeadAuto {
     enabled: boolean;
+    channel: 'letter' | 'email';
     variant: string;
     min_score: number;
     techs: string[];
@@ -56,25 +57,43 @@ export function LeadAutopilot({
     ceidgReady: boolean;
     aiReady: boolean;
 }) {
-    const form = useForm({ enabled: auto.enabled, daily_limit: dailyLimit, variant: auto.variant, min_score: auto.min_score, techs: auto.techs, ai: auto.ai });
+    const form = useForm({
+        enabled: auto.enabled,
+        channel: auto.channel,
+        daily_limit: dailyLimit,
+        variant: auto.variant,
+        min_score: auto.min_score,
+        techs: auto.techs,
+        ai: auto.ai,
+    });
     const toggleTech = (key: string) =>
         form.setData('techs', form.data.techs.includes(key) ? form.data.techs.filter((t) => t !== key) : [...form.data.techs, key]);
     const camp = useForm({ source: 'places', industry: '', city: '', pkd: '', months: '' });
+    const email = form.data.channel === 'email';
     const save = (enabled: boolean) => {
+        if (
+            enabled &&
+            email &&
+            !(auto.enabled && auto.channel === 'email') &&
+            !confirm('Automat będzie wysyłał maile do firm, które nie dały zgody. W Polsce jest to niedozwolone także wobec firm. Włączyć mimo to?')
+        )
+            return;
         form.transform((d) => ({ ...d, enabled }));
         form.post('/leads/auto', { preserveScroll: true, onSuccess: () => form.setData('enabled', enabled) });
     };
     const blockers = [
         !placesReady && !ceidgReady && 'brak klucza Google Places API i tokenu CEIDG – automat nie dobierze nowych firm (zostaje import listy)',
-        !auto.dedicated_mail && 'skrzynka nadawcy nie jest ustawiona na serwerze (LEADS_MAIL_… w pliku .env) – wiadomości wyjdą z poczty panelu',
-        !inboxReady && 'odczyt skrzynki nie jest ustawiony (LEADS_IMAP_HOST w pliku .env) – odpowiedzi i rezygnacje oznaczasz ręcznie',
+        email &&
+            !auto.dedicated_mail &&
+            'skrzynka nadawcy nie jest ustawiona na serwerze (LEADS_MAIL_… w pliku .env) – wiadomości wyjdą z poczty panelu',
+        email && !inboxReady && 'odczyt skrzynki nie jest ustawiony (LEADS_IMAP_HOST w pliku .env) – odpowiedzi i rezygnacje oznaczasz ręcznie',
         campaigns.length === 0 && 'dodaj przynajmniej jedną branżę i miasto',
     ].filter(Boolean) as string[];
 
     return (
         <Section
             title={`Automat ${auto.enabled ? '– włączony' : '– wyłączony'}`}
-            description="W dni robocze między 9:00 a 15:30 co godzinę: dobiera firmy z Google, audytuje ich strony i wysyła pierwsze wiadomości. Jedna wiadomość na firmę, bez automatycznych ponowień."
+            description="W dni robocze między 9:00 a 15:30 co godzinę: dobiera firmy, audytuje ich strony i odkłada je do zakładki Listy. Maile wysyła tylko wtedy, gdy wybierzesz to poniżej."
             actions={
                 <Button variant={auto.enabled ? 'outline' : 'default'} size="sm" disabled={form.processing} onClick={() => save(!auto.enabled)}>
                     {auto.enabled ? 'Wyłącz automat' : 'Włącz automat'}
@@ -83,9 +102,26 @@ export function LeadAutopilot({
         >
             <div className="grid gap-4 lg:grid-cols-2">
                 <div className="grid content-start gap-3">
+                    <div className="grid gap-1.5">
+                        <Label htmlFor="channel">Co robi z gotowymi firmami</Label>
+                        <NativeSelect
+                            id="channel"
+                            value={form.data.channel}
+                            onChange={(e) => form.setData('channel', e.target.value as LeadAuto['channel'])}
+                        >
+                            <option value="letter">przygotowuje listy papierowe (nic nie wysyła)</option>
+                            <option value="email">wysyła maile</option>
+                        </NativeSelect>
+                        {email && (
+                            <p className="rounded-md border border-[#b42f2f]/40 bg-[#b42f2f]/10 px-3 py-2 text-sm">
+                                Mail marketingowy bez wcześniejszej zgody łamie art. 398 Prawa komunikacji elektronicznej, także gdy piszesz do firmy
+                                i tylko pytasz o zgodę. Grozi za to kara, a skargi psują dostarczalność Twoich zwykłych maili.
+                            </p>
+                        )}
+                    </div>
                     <div className="grid gap-3 sm:grid-cols-3">
                         <div className="grid gap-1.5">
-                            <Label htmlFor="daily_limit">Wiadomości dziennie</Label>
+                            <Label htmlFor="daily_limit">{email ? 'Wiadomości dziennie' : 'Firm dziennie'}</Label>
                             <Input
                                 id="daily_limit"
                                 type="number"
@@ -95,16 +131,18 @@ export function LeadAutopilot({
                                 onChange={(e) => form.setData('daily_limit', Number(e.target.value))}
                             />
                         </div>
-                        <div className="grid gap-1.5">
-                            <Label htmlFor="variant">Treść</Label>
-                            <NativeSelect id="variant" value={form.data.variant} onChange={(e) => form.setData('variant', e.target.value)}>
-                                {Object.entries(variants).map(([k, v]) => (
-                                    <option key={k} value={k}>
-                                        {v}
-                                    </option>
-                                ))}
-                            </NativeSelect>
-                        </div>
+                        {email && (
+                            <div className="grid min-w-0 gap-1.5 sm:col-span-3">
+                                <Label htmlFor="variant">Treść</Label>
+                                <NativeSelect id="variant" value={form.data.variant} onChange={(e) => form.setData('variant', e.target.value)}>
+                                    {Object.entries(variants).map(([k, v]) => (
+                                        <option key={k} value={k}>
+                                            {v}
+                                        </option>
+                                    ))}
+                                </NativeSelect>
+                            </div>
+                        )}
                         <div className="grid gap-1.5">
                             <Label htmlFor="min_score">Min. ocena leada</Label>
                             <Input
@@ -135,7 +173,8 @@ export function LeadAutopilot({
                             <span>
                                 Wiadomości automatu pisze AI (Claude)
                                 <span className="text-muted-foreground block text-xs">
-                                    Każda wiadomość to jedno płatne zapytanie do API. Gdy AI nie odpowie albo firma nie ma audytu, idzie zwykły szablon.
+                                    Każda wiadomość to jedno płatne zapytanie do API. Gdy AI nie odpowie albo firma nie ma audytu, idzie zwykły
+                                    szablon.
                                 </span>
                             </span>
                         </label>

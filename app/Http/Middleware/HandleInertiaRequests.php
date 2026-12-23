@@ -83,8 +83,9 @@ class HandleInertiaRequests extends Middleware
             'wp_alerts' => fn () => $request->user() ? WpEvent::alerts()->whereHas('client', fn ($q) => $q->active())->count() : 0,
             'vault' => fn () => ['unlocked_until' => (int) $request->session()->get('vault.unlocked_until') ?: null, 'seconds' => (int) config('adpilot.security.vault_unlock_seconds')],
             // Leady do kontaktu: firma otworzyła raport albo minął termin przypomnienia
-            'leads_hot' => fn () => $request->user() ? Lead::where('status', 'contacted')
-                ->where(fn ($q) => $q->whereNotNull('report_viewed_at')->orWhere('followup_at', '<=', now()))->count() : 0,
+            'leads_hot' => fn () => $request->user() ? Lead::where(fn ($q) => $q->where('status', 'contacted')
+                ->where(fn ($w) => $w->whereNotNull('report_viewed_at')->orWhere('followup_at', '<=', now())))
+                ->orWhere(fn ($q) => $q->where('status', 'replied')->whereNotNull('wants_contact_at')->where('followup_at', '<=', now()))->count() : 0,
             'sites_down' => fn () => $request->user() ? SiteMonitor::where('enabled', true)->where('status', 'down')->whereHas('client', fn ($q) => $q->active())->count() : 0,
             'admin' => fn () => $request->user()?->is_admin ? [
                 'problems' => app(SystemStatus::class)->problemCount(),

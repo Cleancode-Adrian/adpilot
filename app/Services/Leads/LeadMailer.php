@@ -35,7 +35,8 @@ class LeadMailer
     public static function sentToday(): int
     {
         // raporty wysłane na prośbę z formularza nie zużywają limitu pierwszych wiadomości
-        return Lead::where('contacted_at', '>=', now()->startOfDay())->whereNull('consent_at')->count();
+        return Lead::where('contacted_at', '>=', now()->startOfDay())->whereNull('consent_at')
+            ->where(fn ($q) => $q->whereNull('contact_channel')->orWhere('contact_channel', '!=', 'letter'))->count();
     }
 
     public static function validAddress(?string $email): bool
@@ -53,7 +54,7 @@ class LeadMailer
     public function send(Lead $lead, bool $auto = false): void
     {
         $this->deliver($lead, $lead->message_subject ?: 'Strona '.$lead->host(), (string) $lead->message_body, $lead->attach_report);
-        $lead->update(['status' => 'contacted', 'contacted_at' => now(), 'sent_auto' => $auto,
+        $lead->update(['status' => 'contacted', 'contacted_at' => now(), 'contact_channel' => 'email', 'sent_auto' => $auto,
             'followup_at' => now()->addDays((int) config('adpilot.leads.followup_days'))]);
     }
 

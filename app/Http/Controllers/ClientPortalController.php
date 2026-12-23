@@ -6,6 +6,7 @@ use App\Models\CareTask;
 use App\Models\Client;
 use App\Models\Report;
 use App\Models\Setting;
+use App\Services\Leads\PublicAuditForm;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -48,6 +49,9 @@ class ClientPortalController extends Controller
                 ->map(fn (Report $r) => ['label' => ($r->type === 'work' ? 'Raport z prac' : 'Raport z reklam').' – '.self::MONTHS[$r->period_start->month].' '.$r->period_start->year,
                     'url' => route('public.report', [$client->report_token, $r->id]), 'pdf' => route('public.report.pdf', [$client->report_token, $r->id])]),
             'request_url' => $client->requestUrl(),
+            // polecenia: tylko u własnych klientów, gdy opis nagrody jest ustawiony, a formularz działa
+            'referral' => ! $client->agency_id && Setting::get('referral_text') && PublicAuditForm::enabled()
+                ? ['text' => Setting::get('referral_text'), 'url' => $client->referralUrl()] : null,
         ]);
     }
 }

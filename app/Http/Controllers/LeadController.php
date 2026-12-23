@@ -8,6 +8,8 @@ use App\Models\Lead;
 use App\Models\LeadCampaign;
 use App\Models\Setting;
 use App\Models\WebAudit;
+use App\Services\Growth\Letters;
+use App\Services\Growth\PublicTests;
 use App\Services\Leads\CeidgSearch;
 use App\Services\Care\CareTechPlans;
 use App\Services\Leads\LeadAiWriter;
@@ -35,14 +37,17 @@ class LeadController extends Controller
     {
         $status = $request->input('status', 'new');
         $tech = array_key_exists((string) $request->input('tech'), LeadTech::GROUPS) ? (string) $request->input('tech') : null;
-        $leads = Lead::with('audit:id,status,score,token,error')
+        $leads = Lead::with(['audit:id,status,score,token,error', 'referrer:id,name'])
             ->when($status !== 'all', fn ($q) => $q->where('status', $status))
             ->when($tech, fn ($q) => $q->where('tech', $tech))
             ->orderByRaw('report_viewed_at is null')->orderByDesc('score')->orderByDesc('id')->limit(300)->get()
             ->map(fn (Lead $l) => [
                 ...$l->only(['id', 'name', 'industry', 'city', 'address', 'phone', 'email', 'website_url', 'source', 'maps_url', 'rating', 'reviews', 'status',
                     'score', 'hooks', 'message_subject', 'message_body', 'attach_report', 'notes', 'contacted_at', 'followup_at', 'report_viewed_at', 'report_views', 'client_id',
-                    'tech', 'platform', 'replied_at', 'reply_excerpt', 'opted_out', 'contact_name', 'consent_at']),
+                    'tech', 'platform', 'replied_at', 'reply_excerpt', 'opted_out', 'contact_name', 'consent_at',
+                    'contact_channel', 'wants_contact_at', 'package', 'campaign']),
+                'test' => PublicTests::get($l->test)['short'] ?? null,
+                'referrer' => $l->referrer?->name,
                 'audit' => $l->audit ? ['id' => $l->audit->id, 'status' => $l->audit->status, 'score' => $l->audit->score,
                     'url' => $l->audit->status === 'done' ? route('public.web-audit', $l->audit->token) : null,
                     'pdf_url' => $l->audit->status === 'done' ? route('public.web-audit.pdf', $l->audit->token) : null] : null,
@@ -54,6 +59,9 @@ class LeadController extends Controller
             'tech' => $tech,
             'techs' => LeadTech::GROUPS,
             'techCounts' => Lead::when($status !== 'all', fn ($q) => $q->where('status', $status))->whereNotNull('tech')->selectRaw('tech, count(*) as n')->groupBy('tech')->pluck('n', 'tech'),
+            'letters' => Letters::ready()->limit(Letters::MAX)->get(['id', 'name', 'address', 'website_url', 'score', 'hooks', 'source'])
+                ->map(fn (Lead $l) => ['id' => $l->id, 'name' => $l->name, 'address' => $l->address, 'host' => $l->host(), 'score' => $l->score, 'hook' => $l->realHooks()[0] ?? null]),
+            'senderAddress' => (bool) Setting::get('agency_address'),
             'inboxReady' => LeadInbox::configured(),
             'aiReady' => LeadAiWriter::available(),
             'carePlans' => CareTechPlans::LABELS,
@@ -67,6 +75,7 @@ class LeadController extends Controller
             'dailyLimit' => LeadMailer::dailyLimit(),
             'auto' => [
                 'enabled' => LeadAutopilot::enabled(),
+                'channel' => LeadAutopilot::byEmail() ? 'email' : 'letter',
                 'variant' => (string) Setting::get('leads_auto_variant', 'ask'),
                 'min_score' => (int) Setting::get('leads_auto_min_score', 30),
                 'techs' => LeadAutopilot::techs(),
@@ -153,10 +162,10 @@ class LeadController extends Controller
     {
         $data = $request->validate([
             'status' => ['sometimes', Rule::in(array_keys(Lead::STATUSES))],
-            'email' => 'sometimes|nullable|email|max:190', 'phone' => 'sometimes|nullable|string|max:60',
+            'email' => 'sometimes|nullable|email|max:190', 'phone' => 'sometimes|nullable|string|max:60', 'address' => 'sometimes|nullable|string|max:255',
             'notes' => 'sometimes|nullable|string|max:5000',
             'message_subject' => 'sometimes|nullable|string|max:255', 'message_body' => 'sometimes|nullable|string|max:10000',
-            'attach_report' => 'sometimes|boolean', 'followup' => ['sometimes', Rule::in(['later', 'off'])],
+            'attach_report' => 'sometimes|boolean', 'opted_out' => 'sometimes|accepted', 'followup' => ['sometimes', Rule::in(['later', 'off'])],
         ]);
         if (($data['status'] ?? null) === 'contacted' && ! $lead->contacted_at) {
             $data += ['contacted_at' => now(), 'followup_at' => now()->addDays((int) config('adpilot.leads.followup_days'))];
@@ -260,16 +269,17 @@ class LeadController extends Controller
     public function auto(Request $request)
     {
         $data = $request->validate([
-            'enabled' => 'required|boolean', 'daily_limit' => 'required|integer|min:1|max:40',
+            'enabled' => 'required|boolean', 'channel' => ['sometimes', Rule::in(['letter', 'email'])], 'daily_limit' => 'required|integer|min:1|max:40',
             'variant' => ['required', Rule::in(array_keys(LeadMessage::VARIANTS))], 'min_score' => 'required|integer|min:0|max:100',
             'techs' => 'sometimes|array', 'techs.*' => [Rule::in(array_keys(LeadTech::GROUPS))], 'ai' => 'sometimes|boolean',
         ]);
         Setting::put(['leads_auto' => $data['enabled'] ? '1' : '0', 'leads_daily_limit' => (string) $data['daily_limit'],
             'leads_auto_variant' => $data['variant'], 'leads_auto_min_score' => (string) $data['min_score'],
             'leads_auto_tech' => implode(',', $data['techs'] ?? LeadAutopilot::techs())]
+            + (isset($data['channel']) ? ['leads_auto_channel' => $data['channel']] : [])
             + (array_key_exists('ai', $data) ? ['leads_ai_auto' => $data['ai'] ? '1' : '0'] : []));
 
-        return back()->with('success', $data['enabled'] ? 'Automat włączony – działa w dni robocze między 9:00 a 15:30.' : 'Automat wyłączony.');
+        return back()->with('success', $data['enabled'] ? 'Automat włączony – działa w dni robocze między 9:00 a 15:30.'.(LeadAutopilot::byEmail() ? '' : ' Firmy gotowe do listu znajdziesz w zakładce Listy.') : 'Automat wyłączony.');
     }
 
     public function storeCampaign(Request $request)
@@ -288,6 +298,32 @@ class LeadController extends Controller
         return back();
     }
 
+    /** Listy papierowe (PDF, jedna strona na firmę) – do wydruku i wysłania zwykłą pocztą. */
+    public function letters(Request $request, Letters $letters)
+    {
+        $leads = $this->letterLeads($request);
+
+        return $letters->pdf($leads, $request->user())->stream('listy-'.now()->format('Y-m-d').'.pdf');
+    }
+
+    public function lettersSent(Request $request, Letters $letters)
+    {
+        $n = $letters->markSent($this->letterLeads($request));
+
+        return back()->with('success', "Oznaczono jako wysłane listem: {$n}. Za 2 tygodnie przypomnę o firmach, które nie zareagowały.");
+    }
+
+    private function letterLeads(Request $request): \Illuminate\Support\Collection
+    {
+        $ids = $request->validate(['ids' => 'required|array|max:'.Letters::MAX, 'ids.*' => 'integer'])['ids'];
+        $leads = Letters::ready()->whereIn('id', $ids)->with('audit')->get();
+        if ($leads->isEmpty()) {
+            throw ValidationException::withMessages(['ids' => 'Wybierz firmy z adresem i gotowym audytem.']);
+        }
+
+        return $leads;
+    }
+
     public function destroyCampaign(LeadCampaign $campaign)
     {
         $campaign->delete();
@@ -298,8 +334,14 @@ class LeadController extends Controller
     /** Lead został klientem: karta klienta z danymi firmy, audyt przypięty do klienta. */
     public function convert(Request $request, Lead $lead)
     {
+        $wasWon = $lead->status === 'won';
         $plan = $request->validate(['plan' => ['nullable', Rule::in(array_keys(CareTechPlans::LABELS))]])['plan'] ?? null;
         $client = $this->clientFor($lead);
+        if (! $wasWon && $lead->referrer && Setting::get('referral_text')) {
+            // polecenie zadziałało – przypomnienie o nagrodzie dla polecającego
+            $lead->referrer->careTasks()->create(['title' => 'Nagroda za polecenie: '.$lead->name, 'description' => Setting::get('referral_text'),
+                'due_date' => now()->addDays(7)->toDateString(), 'period' => now()->format('Y-m'), 'status' => 'todo']);
+        }
         $added = $plan ? app(CareTechPlans::class)->apply($client, $plan) : 0;
 
         return redirect()->route($plan ? 'clients.care' : 'clients.show', $client)->with('success', $plan

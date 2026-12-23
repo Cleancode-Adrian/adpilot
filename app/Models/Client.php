@@ -16,7 +16,7 @@ class Client extends Model
         'billing_name', 'tax_id', 'billing_street', 'billing_post_code', 'billing_city', 'billing_email', 'auto_send_reports', 'work_report_mode', 'notes', 'is_demo', 'archived_at', 'visual_urls',
     ];
 
-    protected $hidden = ['report_token', 'request_token', 'portal_token'];
+    protected $hidden = ['report_token', 'request_token', 'portal_token', 'referral_code'];
 
     protected function casts(): array
     {
@@ -61,6 +61,19 @@ class Client extends Model
         }
 
         return route('public.portal', $this->portal_token);
+    }
+
+    /** Link polecający: darmowy audyt z kodem klienta (kod nie otwiera strony klienta). */
+    public function referralUrl(): string
+    {
+        if (! $this->referral_code) {
+            do {
+                $code = Str::lower(Str::random(8));
+            } while (self::where('referral_code', $code)->exists());
+            $this->forceFill(['referral_code' => $code])->saveQuietly();
+        }
+
+        return route('public.free-audit', ['p' => $this->referral_code]);
     }
 
     public function visualChecks(): HasMany

@@ -43,7 +43,13 @@ Route::get('audyt-zbiorczy/{token}/csv', [AuditBatchController::class, 'publicCs
 Route::get('audyt-zbiorczy/{token}/pdf', [AuditBatchController::class, 'publicPdf'])->middleware('throttle:10,1')->name('public.audit-batch.pdf');
 // Bezpłatny audyt strony – formularz dla firm (działa po włączeniu w ustawieniach)
 Route::get('darmowy-audyt', [\App\Http\Controllers\FreeAuditController::class, 'show'])->name('public.free-audit');
-Route::post('darmowy-audyt', [\App\Http\Controllers\FreeAuditController::class, 'submit'])->middleware('throttle:5,10')->name('public.free-audit.submit');
+Route::post('darmowy-audyt', [\App\Http\Controllers\FreeAuditController::class, 'submit'])->middleware('throttle:5,10,audit-form')->name('public.free-audit.submit');
+// Testy tematyczne (ten sam audyt), wynik na stronie i prośba o kontakt.
+// Osobne nazwy limitów: bez nich odświeżanie strony wyniku zużywałoby limit wysyłki formularza.
+Route::get('test/{test}', [\App\Http\Controllers\FreeAuditController::class, 'show'])->name('public.test');
+Route::post('test/{test}', [\App\Http\Controllers\FreeAuditController::class, 'submit'])->middleware('throttle:5,10,audit-form')->name('public.test.submit');
+Route::get('w/{token}', [\App\Http\Controllers\FreeAuditController::class, 'result'])->middleware('throttle:60,1,audit-result')->name('public.result');
+Route::post('w/{token}', [\App\Http\Controllers\FreeAuditController::class, 'contact'])->middleware('throttle:5,10,audit-contact')->name('public.result.contact');
 // Strona klienta pod jednym linkiem i kalendarz zadań do subskrypcji
 Route::get('k/{token}', [\App\Http\Controllers\ClientPortalController::class, 'show'])->middleware('throttle:60,1')->name('public.portal');
 Route::get('kalendarz/{token}.ics', [\App\Http\Controllers\CalendarController::class, 'feed'])->middleware('throttle:60,1')->name('calendar.feed');
@@ -141,6 +147,12 @@ Route::middleware(['auth'])->group(function () {
         Route::post('quotes/{quote}/duplicate', [QuoteController::class, 'duplicate'])->name('quotes.duplicate');
         Route::delete('quotes/{quote}', [QuoteController::class, 'destroy'])->name('quotes.destroy');
 
+        // Okazje u obecnych klientów, testy, pakiety i polecenia
+        Route::get('opportunities', [\App\Http\Controllers\GrowthController::class, 'opportunities'])->name('opportunities');
+        Route::post('opportunities/audits', [\App\Http\Controllers\GrowthController::class, 'audits'])->middleware('throttle:6,1')->name('opportunities.audits');
+        Route::get('growth', [\App\Http\Controllers\GrowthController::class, 'index'])->name('growth');
+        Route::put('growth', [\App\Http\Controllers\GrowthController::class, 'update'])->name('growth.update');
+
         Route::get('billing', [BillingController::class, 'index'])->name('billing.index');
         // Finanse: rentowność klientów
         Route::get('profitability', [FinanceController::class, 'profitability'])->name('profitability');
@@ -172,6 +184,8 @@ Route::middleware(['auth'])->group(function () {
     Route::post('leads/auto', [LeadController::class, 'auto'])->name('leads.auto');
     Route::post('leads/campaigns', [LeadController::class, 'storeCampaign'])->name('leads.campaigns.store');
     Route::delete('leads/campaigns/{campaign}', [LeadController::class, 'destroyCampaign'])->name('leads.campaigns.destroy');
+    Route::get('leads/letters', [LeadController::class, 'letters'])->middleware('throttle:20,1')->name('leads.letters');
+    Route::post('leads/letters/sent', [LeadController::class, 'lettersSent'])->name('leads.letters.sent');
     Route::patch('leads/{lead}', [LeadController::class, 'update'])->name('leads.update');
     Route::post('leads/{lead}/audit', [LeadController::class, 'audit'])->middleware('throttle:30,1')->name('leads.audit');
     Route::post('leads/{lead}/message', [LeadController::class, 'message'])->name('leads.message');

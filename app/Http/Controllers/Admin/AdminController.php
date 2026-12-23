@@ -65,6 +65,7 @@ class AdminController extends Controller
                 'weekly_summary' => (bool) Setting::get('weekly_summary', false),
                 'public_audit' => (bool) Setting::get('public_audit', false),
                 'public_audit_url' => route('public.free-audit'),
+                'client_audits' => (bool) Setting::get('client_audits', false),
                 'visual_check' => (bool) Setting::get('visual_check', false),
                 'visual_threshold' => (int) \App\Services\Monitoring\VisualChecker::threshold(),
                 'visual_ready' => app(\App\Services\Monitoring\VisualChecker::class)->available(),
@@ -76,7 +77,7 @@ class AdminController extends Controller
     public function updateAutomation(Request $request)
     {
         $data = $request->validate(['care_auto_check' => 'required|boolean', 'requests_from_mail' => 'required|boolean', 'weekly_summary' => 'required|boolean',
-            'public_audit' => 'sometimes|boolean', 'visual_check' => 'sometimes|boolean', 'visual_threshold' => 'sometimes|integer|min:1|max:60']);
+            'public_audit' => 'sometimes|boolean', 'client_audits' => 'sometimes|boolean', 'visual_check' => 'sometimes|boolean', 'visual_threshold' => 'sometimes|integer|min:1|max:60']);
         $threshold = $data['visual_threshold'] ?? null;
         unset($data['visual_threshold']);
         $wasOn = (bool) Setting::get('requests_from_mail', false);
@@ -92,6 +93,7 @@ class AdminController extends Controller
         $data = $request->validate([
             'agency_name' => 'required|string|max:100',
             'agency_sign_name' => 'nullable|string|max:100',
+            'agency_address' => 'nullable|string|max:200',
             'agency_email' => 'nullable|email',
             'agency_phone' => 'nullable|string|max:40',
             'agency_website' => 'nullable|string|max:150',

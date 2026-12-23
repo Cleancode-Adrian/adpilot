@@ -143,7 +143,7 @@ class LeadsTest extends TestCase
         $this->travelTo($monday);
 
         $this->assertSame('automat wyłączony', $auto->run()['skipped']);
-        $this->post('/leads/auto', ['enabled' => true, 'daily_limit' => 2, 'variant' => 'ask', 'min_score' => 0])->assertSessionHasNoErrors();
+        $this->post('/leads/auto', ['enabled' => true, 'channel' => 'email', 'daily_limit' => 2, 'variant' => 'ask', 'min_score' => 0])->assertSessionHasNoErrors();
         $this->assertSame('dzień wolny', $auto->run(\Carbon\CarbonImmutable::parse('2027-01-06 10:20:00'))['skipped'], '6 stycznia – święto');
 
         // 1. uruchomienie: firmy z Google + audyty; kolejka w testach działa od razu, więc pierwsza wiadomość też wychodzi
@@ -210,7 +210,7 @@ class LeadsTest extends TestCase
             ->where('tech', 'wordpress')->where('techCounts.wordpress', 1)->where('techCounts.none', 1));
 
         // automat: tylko wybrana technologia
-        $this->post('/leads/auto', ['enabled' => true, 'daily_limit' => 6, 'variant' => 'ask', 'min_score' => 0, 'techs' => ['wordpress']])->assertSessionHasNoErrors();
+        $this->post('/leads/auto', ['enabled' => true, 'channel' => 'email', 'daily_limit' => 6, 'variant' => 'ask', 'min_score' => 0, 'techs' => ['wordpress']])->assertSessionHasNoErrors();
         $monday = \Carbon\CarbonImmutable::parse('2027-01-11 10:20:00');
         $this->travelTo($monday);
         $auto = app(\App\Services\Leads\LeadAutopilot::class);
@@ -218,7 +218,7 @@ class LeadsTest extends TestCase
         $this->assertSame(0, $auto->run($monday)['sent'], 'pozostałe firmy mają inną technologię');
         $this->assertSame(['contacted', 'new', 'new'], [$wp->refresh()->status, $html->refresh()->status, $none->refresh()->status]);
         // zapis ustawień bez pola techs nie kasuje wyboru
-        $this->post('/leads/auto', ['enabled' => true, 'daily_limit' => 6, 'variant' => 'ask', 'min_score' => 0]);
+        $this->post('/leads/auto', ['enabled' => true, 'channel' => 'email', 'daily_limit' => 6, 'variant' => 'ask', 'min_score' => 0]);
         $this->assertSame(['wordpress'], \App\Services\Leads\LeadAutopilot::techs());
 
         // przypomnienie na „Dziś” po kilku dniach bez odpowiedzi
@@ -400,7 +400,7 @@ class LeadsTest extends TestCase
         $this->post('/leads/campaigns', ['source' => 'ceidg', 'industry' => 'stolarz', 'city' => 'Gniezno'])->assertSessionHasErrors('pkd');
         $this->post('/leads/campaigns', ['source' => 'ceidg', 'industry' => 'stolarz', 'city' => 'Gniezno', 'pkd' => '43.32.Z', 'months' => 12])->assertSessionHasNoErrors();
         $this->post('/leads/campaigns', ['industry' => 'stolarz', 'city' => 'Gniezno'])->assertSessionHasNoErrors(); // Google – pominięta, brak klucza
-        $this->post('/leads/auto', ['enabled' => true, 'daily_limit' => 6, 'variant' => 'ask', 'min_score' => 0])->assertSessionHasNoErrors();
+        $this->post('/leads/auto', ['enabled' => true, 'channel' => 'email', 'daily_limit' => 6, 'variant' => 'ask', 'min_score' => 0])->assertSessionHasNoErrors();
         $r = app(\App\Services\Leads\LeadAutopilot::class)->run(\Carbon\CarbonImmutable::parse('2027-01-11 10:20:00'));
         $this->assertSame(3, $r['imported']);
         $this->assertSame(1, $r['sent'], 'firma bez strony z adresem e-mail jest gotowa od razu');

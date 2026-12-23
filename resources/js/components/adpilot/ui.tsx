@@ -153,6 +153,16 @@ export function KpiTile({
     );
 }
 
+/** Prosty kafel z liczbą – bez porównania z poprzednim okresem. */
+export function StatTile({ label, value }: { label: string; value: string }) {
+    return (
+        <div className="glass-card rounded-xl border p-4">
+            <div className="text-muted-foreground text-sm">{label}</div>
+            <div className="mt-1 text-2xl font-semibold tabular-nums">{value}</div>
+        </div>
+    );
+}
+
 export function Section({
     title,
     description,

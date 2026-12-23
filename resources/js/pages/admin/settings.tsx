@@ -14,6 +14,7 @@ interface Automation {
     inbox_ready: boolean;
     public_audit: boolean;
     public_audit_url: string;
+    client_audits: boolean;
     visual_check: boolean;
     visual_threshold: number;
     visual_ready: boolean;
@@ -26,9 +27,10 @@ function AutomationSection({ automation }: { automation: Automation }) {
         requests_from_mail: automation.requests_from_mail,
         weekly_summary: automation.weekly_summary,
         public_audit: automation.public_audit,
+        client_audits: automation.client_audits,
         visual_check: automation.visual_check,
     });
-    type Key = 'care_auto_check' | 'requests_from_mail' | 'weekly_summary' | 'public_audit' | 'visual_check';
+    type Key = 'care_auto_check' | 'requests_from_mail' | 'weekly_summary' | 'public_audit' | 'client_audits' | 'visual_check';
     const toggle = (key: Key, value: boolean) => {
         form.setData(key, value);
         form.transform((d) => ({ ...d, [key]: value }));
@@ -70,8 +72,13 @@ function AutomationSection({ automation }: { automation: Automation }) {
                     )}
                     {row(
                         'public_audit',
-                        'Formularz „bezpłatny audyt strony”',
-                        `Publiczna strona ${automation.public_audit_url}: firma podaje adres i e-mail, zaznacza zgodę na kontakt, dostaje raport mailem, a u Ciebie pojawia się lead ze zgodą. Najwyżej 30 zgłoszeń dziennie, audyt bez przeglądu AI.`,
+                        'Formularz „bezpłatny audyt strony” i testy',
+                        `Publiczna strona ${automation.public_audit_url} i testy z zakładki Testy i polecenia: firma podaje adres i e-mail, zaznacza zgodę na kontakt, dostaje raport mailem, a u Ciebie pojawia się lead ze zgodą. Najwyżej 30 zgłoszeń dziennie, audyt bez przeglądu AI.`,
+                    )}
+                    {row(
+                        'client_audits',
+                        'Audyt stron klientów co miesiąc',
+                        'Trzeciego dnia miesiąca w nocy audyt (bez AI) stron klientów, które nie mają wyniku z ostatnich 3 miesięcy. Wyniki zamieniają się w propozycje w zakładce Okazje u klientów.',
                     )}
                     {row(
                         'visual_check',
@@ -96,6 +103,7 @@ export default function AgencySettings({
     const form = useForm({
         agency_name: brand.name ?? '',
         agency_sign_name: settings.agency_sign_name ?? '',
+        agency_address: settings.agency_address ?? '',
         agency_email: settings.agency_email ?? brand.email ?? '',
         agency_phone: settings.agency_phone ?? '',
         agency_website: settings.agency_website ?? '',
@@ -107,7 +115,7 @@ export default function AgencySettings({
         remove_logo: false as boolean,
     });
 
-    const field = (name: 'agency_name' | 'agency_sign_name' | 'agency_email' | 'agency_phone' | 'agency_website', label: string, placeholder = '') => (
+    const field = (name: 'agency_name' | 'agency_sign_name' | 'agency_address' | 'agency_email' | 'agency_phone' | 'agency_website', label: string, placeholder = '') => (
         <div className="grid gap-1.5">
             <Label htmlFor={name}>{label}</Label>
             <Input id={name} value={form.data[name]} placeholder={placeholder} onChange={(e) => form.setData(name, e.target.value)} />
@@ -139,6 +147,7 @@ export default function AgencySettings({
                         {field('agency_email', 'E-mail kontaktowy', 'biuro@twojadomena.pl')}
                         {field('agency_phone', 'Telefon')}
                         {field('agency_website', 'Strona www', 'https://…')}
+                        {field('agency_address', 'Adres (nadawca na listach)', 'ulica, kod i miasto')}
                     </div>
                 </Section>
 

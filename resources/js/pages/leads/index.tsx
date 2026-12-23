@@ -1,5 +1,6 @@
-import { type LeadAuto, LeadAutopilot, type LeadCampaign } from '@/components/adpilot/lead-autopilot';
 import { CopyLink } from '@/components/adpilot/copy-link';
+import { type LeadAuto, LeadAutopilot, type LeadCampaign } from '@/components/adpilot/lead-autopilot';
+import { LeadLetters, type LetterLead } from '@/components/adpilot/lead-letters';
 import { EmptyState, NativeSelect, Section } from '@/components/adpilot/ui';
 import InputError from '@/components/input-error';
 import { Button } from '@/components/ui/button';
@@ -62,6 +63,12 @@ interface Lead {
     opted_out: boolean;
     contact_name: string | null;
     consent_at: string | null;
+    contact_channel: 'email' | 'letter' | null;
+    wants_contact_at: string | null;
+    package: string | null;
+    campaign: string | null;
+    test: string | null;
+    referrer: string | null;
     audit: { id: number; status: 'pending' | 'running' | 'done' | 'failed'; score: number | null; url: string | null; pdf_url: string | null } | null;
 }
 
@@ -109,6 +116,7 @@ function LeadRow({
     const [subject, setSubject] = useState(lead.message_subject ?? '');
     const [body, setBody] = useState(lead.message_body ?? '');
     const [email, setEmail] = useState(lead.email ?? '');
+    const [address, setAddress] = useState(lead.address ?? '');
     const [notes, setNotes] = useState(lead.notes ?? '');
     const [variant, setVariant] = useState(Object.keys(variants)[0]);
     const errors = usePage().props.errors as Record<string, string>;
@@ -125,7 +133,8 @@ function LeadRow({
                 setBody(fresh?.message_body ?? '');
             },
         });
-    const patch = (data: Record<string, string | boolean | null>) => router.patch(`/leads/${lead.id}`, data, { preserveScroll: true, preserveState: true });
+    const patch = (data: Record<string, string | boolean | null>) =>
+        router.patch(`/leads/${lead.id}`, data, { preserveScroll: true, preserveState: true });
     const post = (path: string, data: Record<string, string> = {}, onSuccess?: () => void) =>
         router.post(`/leads/${lead.id}/${path}`, data, { preserveScroll: true, onSuccess });
     const followupDue = lead.status === 'contacted' && !!lead.followup_at && new Date(lead.followup_at) <= new Date();
@@ -154,15 +163,24 @@ function LeadRow({
                 <div className="flex flex-wrap items-center gap-2">
                     {lead.report_viewed_at && (
                         <span className="inline-flex items-center gap-1 rounded-full border border-[#2a78d6]/40 bg-[#2a78d6]/10 px-2 py-0.5 text-xs font-medium text-[#1f5fae] dark:text-[#7db3f0]">
-                            <Eye className="size-3" /> otworzył raport{lead.report_views > 1 ? ` ×${lead.report_views}` : ''}
+                            <Eye className="size-3" /> {lead.contact_channel === 'letter' ? 'zeskanował kod z listu' : 'otworzył raport'}
+                            {lead.report_views > 1 ? ` ×${lead.report_views}` : ''}
                         </span>
                     )}
+                    {lead.wants_contact_at && lead.status === 'replied' && (
+                        <span className="rounded-full bg-[#1f7a4d] px-2 py-0.5 text-xs font-medium text-white">
+                            prosi o kontakt{lead.package ? `: ${lead.package}` : ''}
+                        </span>
+                    )}
+                    {lead.referrer && <span className="text-xs font-medium">z polecenia: {lead.referrer}</span>}
                     {lead.consent_at && (
                         <span
                             className="inline-flex items-center gap-1 rounded-full border border-[#1f7a4d]/40 bg-[#1f7a4d]/10 px-2 py-0.5 text-xs font-medium text-[#1f7a4d] dark:text-[#6fcf9b]"
-                            title={`Zgoda na kontakt z formularza audytu: ${dateTime(lead.consent_at)}`}
+                            title={[`Zgoda na kontakt: ${dateTime(lead.consent_at)}`, lead.test, lead.campaign && `źródło: ${lead.campaign}`]
+                                .filter(Boolean)
+                                .join(' · ')}
                         >
-                            sam poprosił o audyt
+                            {lead.source === 'form' ? 'sam poprosił o audyt' : 'zgoda na kontakt'}
                         </span>
                     )}
                     {lead.opted_out && <span className="text-xs font-medium text-[#b42f2f] dark:text-[#f08080]">prosi o brak kontaktu</span>}
@@ -195,8 +213,11 @@ function LeadRow({
                                 <ScanSearch className="size-3" /> raport z audytu ({lead.audit.score}/100)
                             </a>
                         )}
-                        {lead.address && <span className="text-muted-foreground">{lead.address}</span>}
-                        {lead.contacted_at && <span className="text-muted-foreground">wysłano {dateTime(lead.contacted_at)}</span>}
+                        {lead.contacted_at && (
+                            <span className="text-muted-foreground">
+                                {lead.contact_channel === 'letter' ? 'list wysłany' : 'wysłano'} {dateTime(lead.contacted_at)}
+                            </span>
+                        )}
                     </div>
 
                     {lead.reply_excerpt && (
@@ -236,7 +257,10 @@ function LeadRow({
                                         variant="outline"
                                         size="sm"
                                         title="Claude pisze wiadomość pod tę firmę na podstawie audytu (płatne zapytanie do API). Zdanie o raporcie, zdanie o rezygnacji i podpis dodaje panel."
-                                        onClick={() => (!body || confirm('Zastąpić obecną treść wiadomością napisaną przez AI?')) && draft('message', { variant, ai: true })}
+                                        onClick={() =>
+                                            (!body || confirm('Zastąpić obecną treść wiadomością napisaną przez AI?')) &&
+                                            draft('message', { variant, ai: true })
+                                        }
                                     >
                                         <Sparkles className="size-4" /> Napisz z AI
                                     </Button>
@@ -297,14 +321,24 @@ function LeadRow({
                                     <Button
                                         size="sm"
                                         disabled={!email || !body}
-                                        onClick={() => confirm(`Wysłać wiadomość do ${email}?`) && post('send')}
+                                        onClick={() =>
+                                            confirm(
+                                                lead.consent_at
+                                                    ? `Wysłać wiadomość do ${email}?`
+                                                    : `Ta firma nie dała zgody na kontakt mailem. Mail z ofertą albo pytaniem o zgodę może być uznany za niedozwolony marketing (art. 398 PKE).\n\nWysłać mimo to do ${email}?`,
+                                            ) && post('send')
+                                        }
                                         title="Wysyła z poczty panelu; odpowiedź przyjdzie na Twój adres"
                                     >
                                         <Send className="size-4" /> Wyślij
                                     </Button>
                                     <Button variant="outline" size="sm" asChild>
                                         <a
-                                            title={lead.attach_report ? 'Załącznika nie da się przekazać do programu pocztowego – pobierz PDF i dodaj go ręcznie' : undefined}
+                                            title={
+                                                lead.attach_report
+                                                    ? 'Załącznika nie da się przekazać do programu pocztowego – pobierz PDF i dodaj go ręcznie'
+                                                    : undefined
+                                            }
                                             href={`mailto:${email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`}
                                         >
                                             <Mail className="size-4" /> Otwórz w poczcie
@@ -330,7 +364,9 @@ function LeadRow({
                                     <Button
                                         variant="outline"
                                         size="sm"
-                                        onClick={() => (!body || confirm('Zastąpić treść w edytorze odpowiedzią z raportem?')) && draft('reply-draft', {})}
+                                        onClick={() =>
+                                            (!body || confirm('Zastąpić treść w edytorze odpowiedzią z raportem?')) && draft('reply-draft', {})
+                                        }
                                     >
                                         Przygotuj odpowiedź z raportem
                                     </Button>
@@ -339,7 +375,10 @@ function LeadRow({
                                             variant="outline"
                                             size="sm"
                                             title="Claude pisze odpowiedź z odniesieniem do tego, co napisała firma (płatne zapytanie do API)."
-                                            onClick={() => (!body || confirm('Zastąpić treść w edytorze odpowiedzią napisaną przez AI?')) && draft('reply-draft', { ai: true })}
+                                            onClick={() =>
+                                                (!body || confirm('Zastąpić treść w edytorze odpowiedzią napisaną przez AI?')) &&
+                                                draft('reply-draft', { ai: true })
+                                            }
                                         >
                                             <Sparkles className="size-4" /> Odpowiedź z AI
                                         </Button>
@@ -355,7 +394,12 @@ function LeadRow({
                             )}
                             {(lead.status === 'replied' || lead.status === 'contacted' || lead.status === 'won') && !lead.client_id && (
                                 <span className="inline-flex items-center gap-1.5">
-                                    <NativeSelect value={plan} onChange={(e) => setPlan(e.target.value)} aria-label="Plan opieki dla nowego klienta" className="h-8 text-xs">
+                                    <NativeSelect
+                                        value={plan}
+                                        onChange={(e) => setPlan(e.target.value)}
+                                        aria-label="Plan opieki dla nowego klienta"
+                                        className="h-8 text-xs"
+                                    >
                                         <option value="">bez planu opieki</option>
                                         {Object.entries(carePlans).map(([k, v]) => (
                                             <option key={k} value={k}>
@@ -381,8 +425,11 @@ function LeadRow({
                                     variant="outline"
                                     size="sm"
                                     onClick={() =>
-                                        confirm(lead.client_id ? 'Utworzyć ofertę z wyników audytu?' : 'Utworzyć ofertę z wyników audytu? Firma dostanie kartę klienta (oferta jej wymaga).') &&
-                                        post('quote')
+                                        confirm(
+                                            lead.client_id
+                                                ? 'Utworzyć ofertę z wyników audytu?'
+                                                : 'Utworzyć ofertę z wyników audytu? Firma dostanie kartę klienta (oferta jej wymaga).',
+                                        ) && post('quote')
                                     }
                                     title="Pozycje oferty biorą się z błędów w raporcie + opieka pod technologię strony. Czas i ceny poprawisz w edytorze."
                                 >
@@ -404,6 +451,18 @@ function LeadRow({
                                     Przywróć do nowych
                                 </Button>
                             )}
+                            {!lead.opted_out && lead.status !== 'won' && (
+                                <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() =>
+                                        confirm('Oznaczyć, że firma nie chce kontaktu? Nie dostanie już maila ani listu.') &&
+                                        patch({ opted_out: true, status: 'lost' })
+                                    }
+                                >
+                                    Nie chce kontaktu
+                                </Button>
+                            )}
                             <Button
                                 variant="ghost"
                                 size="sm"
@@ -415,6 +474,13 @@ function LeadRow({
                         </div>
                     </div>
 
+                    <Input
+                        value={address}
+                        onChange={(e) => setAddress(e.target.value)}
+                        onBlur={() => address !== (lead.address ?? '') && patch({ address: address || null })}
+                        placeholder="adres pocztowy (do listu): ulica, kod i miasto"
+                        aria-label="Adres pocztowy"
+                    />
                     <textarea
                         value={notes}
                         onChange={(e) => setNotes(e.target.value)}
@@ -450,6 +516,8 @@ export default function LeadsIndex({
     aiReady,
     carePlans,
     publicAudit,
+    letters,
+    senderAddress,
 }: {
     leads: Lead[];
     status: string;
@@ -470,7 +538,10 @@ export default function LeadsIndex({
     aiReady: boolean;
     carePlans: Record<string, string>;
     publicAudit: { enabled: boolean; url: string };
+    letters: LetterLead[];
+    senderAddress: boolean;
 }) {
+    const [tab, setTab] = useState<'list' | 'add' | 'letters' | 'auto'>('list');
     const search = useForm({ industry: '', city: '', pages: 1 });
     const add = useForm({ name: '', website_url: '', email: '', phone: '', industry: '', city: '' });
     const ceidg = useForm({ pkd: '', city: '', months: '', industry: '' });
@@ -486,305 +557,357 @@ export default function LeadsIndex({
                 <div>
                     <h1 className="text-xl font-semibold">Leady – pozyskiwanie klientów</h1>
                     <p className="text-muted-foreground text-sm">
-                        Znajdź firmy z branży i miasta, sprawdź ich strony audytem i napisz z konkretami. Wiadomości wychodzą pojedynczo, po Twoim
-                        zatwierdzeniu · dziś wysłano {sentToday} z {dailyLimit}
+                        Najpierw odezwij się do tych, którzy sami poprosili o audyt. Do pozostałych wyślij list albo zajrzyj osobiście · maile dziś:{' '}
+                        {sentToday} z {dailyLimit}
                         {followupsDue > 0 && ` · ${followupsDue} do ponownego kontaktu`}.
                     </p>
                 </div>
 
-                <LeadAutopilot
-                    auto={auto}
-                    campaigns={campaigns}
-                    variants={variants}
-                    dailyLimit={dailyLimit}
-                    placesReady={placesReady}
-                    techs={techs}
-                    inboxReady={inboxReady}
-                    ceidgReady={ceidgReady}
-                    aiReady={aiReady}
-                />
-
-                <Section
-                    title="Formularz „bezpłatny audyt strony”"
-                    description="Firma sama podaje adres strony i e-mail, zaznacza zgodę na kontakt i dostaje raport mailem. U Ciebie pojawia się lead ze zgodą – bez wysyłki „na zimno”."
-                >
-                    {publicAudit.enabled ? (
-                        <div className="grid gap-1.5">
-                            <CopyLink url={publicAudit.url} />
-                            <p className="text-muted-foreground text-xs">
-                                Wstaw ten link na swojej stronie, w stopce maila i w wizytówce Google. Zgłoszenia mają na liście znaczek „sam poprosił o audyt”.
-                            </p>
-                        </div>
-                    ) : (
-                        <p className="text-muted-foreground text-sm">
-                            Formularz jest wyłączony. Włączysz go w{' '}
-                            <Link href="/admin/settings" className="underline underline-offset-2">
-                                Ustawienia agencji → Automatyzacje
-                            </Link>
-                            .
-                        </p>
-                    )}
-                </Section>
-
-                <div className="grid gap-4 lg:grid-cols-2">
-                    <Section
-                        title="Szukaj firm w Google"
-                        description="Branża + miasto, np. „kancelaria prawna” i „Poznań”. Jedna strona wyników to do 20 firm."
-                    >
-                        {!placesReady && (
-                            <p className="mb-3 rounded-md border border-[#fab219]/50 bg-[#fab219]/10 px-3 py-2 text-sm">
-                                Wyszukiwanie wymaga klucza Google Places API – wpisz go na serwerze w pliku <code>.env</code> jako{' '}
-                                <code>GOOGLE_PLACES_API_KEY</code>. Do tego czasu możesz dodawać firmy ręcznie.
-                            </p>
-                        )}
-                        <form
-                            className="grid gap-3 sm:grid-cols-[1fr_1fr_auto_auto] sm:items-end"
-                            onSubmit={(e) => {
-                                e.preventDefault();
-                                search.post('/leads/search', { preserveScroll: true });
-                            }}
+                <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Leady">
+                    {(
+                        [
+                            ['list', 'Firmy'],
+                            ['add', 'Dodaj firmy'],
+                            ['letters', `Listy${letters.length ? ` (${letters.length})` : ''}`],
+                            ['auto', `Automat${auto.enabled ? ' – włączony' : ''}`],
+                        ] as const
+                    ).map(([k, label]) => (
+                        <Button
+                            key={k}
+                            role="tab"
+                            aria-selected={tab === k}
+                            variant={tab === k ? 'default' : 'outline'}
+                            size="sm"
+                            onClick={() => setTab(k)}
                         >
-                            <div className="grid gap-1.5">
-                                <Label htmlFor="industry">Branża</Label>
-                                <Input
-                                    id="industry"
-                                    required
-                                    value={search.data.industry}
-                                    onChange={(e) => search.setData('industry', e.target.value)}
-                                    placeholder="np. kancelaria prawna"
-                                />
-                            </div>
-                            <div className="grid gap-1.5">
-                                <Label htmlFor="city">Miasto</Label>
-                                <Input
-                                    id="city"
-                                    required
-                                    value={search.data.city}
-                                    onChange={(e) => search.setData('city', e.target.value)}
-                                    placeholder="np. Poznań"
-                                />
-                            </div>
-                            <div className="grid gap-1.5">
-                                <Label htmlFor="pages">Ile firm</Label>
-                                <NativeSelect id="pages" value={search.data.pages} onChange={(e) => search.setData('pages', Number(e.target.value))}>
-                                    <option value={1}>do 20</option>
-                                    <option value={2}>do 40</option>
-                                    <option value={3}>do 60</option>
-                                </NativeSelect>
-                            </div>
-                            <Button type="submit" disabled={search.processing || !placesReady}>
-                                <Search className="size-4" /> Szukaj
-                            </Button>
-                        </form>
-                        <InputError message={search.errors.industry} className="mt-2" />
-                    </Section>
-
-                    <Section title="Dodaj firmę ręcznie">
-                        <form
-                            className="grid gap-3 sm:grid-cols-3 sm:items-end"
-                            onSubmit={(e) => {
-                                e.preventDefault();
-                                add.post('/leads', { preserveScroll: true, onSuccess: () => add.reset() });
-                            }}
-                        >
-                            <Input
-                                required
-                                value={add.data.name}
-                                onChange={(e) => add.setData('name', e.target.value)}
-                                placeholder="nazwa firmy"
-                                aria-label="Nazwa firmy"
-                            />
-                            <Input
-                                value={add.data.website_url}
-                                onChange={(e) => add.setData('website_url', e.target.value)}
-                                placeholder="strona, np. firma.pl"
-                                aria-label="Strona"
-                            />
-                            <Input
-                                type="email"
-                                value={add.data.email}
-                                onChange={(e) => add.setData('email', e.target.value)}
-                                placeholder="e-mail"
-                                aria-label="E-mail"
-                            />
-                            <Input
-                                value={add.data.industry}
-                                onChange={(e) => add.setData('industry', e.target.value)}
-                                placeholder="branża"
-                                aria-label="Branża"
-                            />
-                            <Input
-                                value={add.data.city}
-                                onChange={(e) => add.setData('city', e.target.value)}
-                                placeholder="miasto"
-                                aria-label="Miasto"
-                            />
-                            <Button type="submit" variant="outline" disabled={add.processing}>
-                                <UserPlus className="size-4" /> Dodaj
-                            </Button>
-                        </form>
-                        <InputError message={add.errors.website_url ?? add.errors.email} className="mt-2" />
-                    </Section>
+                            {label}
+                        </Button>
+                    ))}
                 </div>
 
-                <Section
-                    title="Szukaj firm w CEIDG"
-                    description="Jednoosobowe działalności po kodzie PKD i mieście – także tylko nowo założone. Jedno wyszukiwanie sprawdza do 50 firm; e-mail, telefon i stronę system bierze z wpisu, jeśli firma je podała."
-                >
-                    {!ceidgReady && (
-                        <p className="mb-3 rounded-md border border-[#fab219]/50 bg-[#fab219]/10 px-3 py-2 text-sm">
-                            Wyszukiwanie wymaga bezpłatnego tokenu Hurtowni danych CEIDG (dane.biznes.gov.pl) – wpisz go na serwerze w pliku{' '}
-                            <code>.env</code> jako <code>CEIDG_API_TOKEN</code>.
-                        </p>
-                    )}
-                    <form
-                        className="grid gap-3 sm:grid-cols-[1fr_1fr_1fr_1fr_auto] sm:items-end"
-                        onSubmit={(e) => {
-                            e.preventDefault();
-                            ceidg.post('/leads/ceidg', { preserveScroll: true });
-                        }}
-                    >
-                        <div className="grid gap-1.5">
-                            <Label htmlFor="ceidg_pkd">Kod PKD</Label>
-                            <Input
-                                id="ceidg_pkd"
-                                required
-                                value={ceidg.data.pkd}
-                                onChange={(e) => ceidg.setData('pkd', e.target.value)}
-                                placeholder="np. 43.32.Z, 43.39.Z"
-                            />
-                        </div>
-                        <div className="grid gap-1.5">
-                            <Label htmlFor="ceidg_city">Miasto</Label>
-                            <Input id="ceidg_city" required value={ceidg.data.city} onChange={(e) => ceidg.setData('city', e.target.value)} />
-                        </div>
-                        <div className="grid gap-1.5">
-                            <Label htmlFor="ceidg_months">Firmy</Label>
-                            <NativeSelect id="ceidg_months" value={ceidg.data.months} onChange={(e) => ceidg.setData('months', e.target.value)}>
-                                <option value="">wszystkie aktywne</option>
-                                <option value="3">założone w ostatnich 3 mies.</option>
-                                <option value="6">założone w ostatnich 6 mies.</option>
-                                <option value="12">założone w ostatnim roku</option>
-                            </NativeSelect>
-                        </div>
-                        <div className="grid gap-1.5">
-                            <Label htmlFor="ceidg_industry">Branża (opis)</Label>
-                            <Input
-                                id="ceidg_industry"
-                                value={ceidg.data.industry}
-                                onChange={(e) => ceidg.setData('industry', e.target.value)}
-                                placeholder="np. stolarz"
-                            />
-                        </div>
-                        <Button type="submit" disabled={ceidg.processing || !ceidgReady}>
-                            <Search className="size-4" /> Szukaj
-                        </Button>
-                    </form>
-                    <InputError message={ceidg.errors.pkd} className="mt-2" />
-                </Section>
-
-                <Section
-                    title="Import listy firm"
-                    description="Wklej listę (jedna firma w linii) albo wybierz plik CSV / TXT. W linii może być adres strony, e-mail, telefon i nazwa – w dowolnej kolejności. Komórki skopiowane z Excela też działają."
-                >
-                    <form
-                        className="grid gap-3"
-                        onSubmit={(e) => {
-                            e.preventDefault();
-                            imp.post('/leads/import', {
-                                preserveScroll: true,
-                                onSuccess: () => {
-                                    imp.reset();
-                                    setFileKey((k) => k + 1);
-                                },
-                            });
-                        }}
-                    >
-                        <textarea
-                            value={imp.data.list}
-                            onChange={(e) => imp.setData('list', e.target.value)}
-                            rows={4}
-                            placeholder={'firma-a.pl\nFirma B; firma-b.pl; biuro@firma-b.pl; 61 111 22 33'}
-                            className="border-input bg-background w-full rounded-md border px-3 py-2 font-mono text-sm"
-                            aria-label="Lista firm do importu"
+                {tab === 'auto' && (
+                    <>
+                        <LeadAutopilot
+                            auto={auto}
+                            campaigns={campaigns}
+                            variants={variants}
+                            dailyLimit={dailyLimit}
+                            placesReady={placesReady}
+                            techs={techs}
+                            inboxReady={inboxReady}
+                            ceidgReady={ceidgReady}
+                            aiReady={aiReady}
                         />
-                        <div className="grid gap-3 sm:grid-cols-[2fr_1fr_1fr_auto] sm:items-end">
-                            <div className="grid gap-1.5">
-                                <Label htmlFor="import_file">albo plik CSV / TXT (do 1 MB)</Label>
-                                <Input
-                                    key={fileKey}
-                                    id="import_file"
-                                    type="file"
-                                    accept=".csv,.txt"
-                                    onChange={(e) => imp.setData('file', e.target.files?.[0] ?? null)}
-                                />
-                            </div>
-                            <div className="grid gap-1.5">
-                                <Label htmlFor="import_industry">Branża (wspólna)</Label>
-                                <Input id="import_industry" value={imp.data.industry} onChange={(e) => imp.setData('industry', e.target.value)} />
-                            </div>
-                            <div className="grid gap-1.5">
-                                <Label htmlFor="import_city">Miasto (wspólne)</Label>
-                                <Input id="import_city" value={imp.data.city} onChange={(e) => imp.setData('city', e.target.value)} />
-                            </div>
-                            <Button type="submit" variant="outline" disabled={imp.processing || (!imp.data.list.trim() && !imp.data.file)}>
-                                <Upload className="size-4" /> Importuj
-                            </Button>
-                        </div>
-                        <InputError message={imp.errors.list ?? imp.errors.file} />
-                    </form>
-                </Section>
+                    </>
+                )}
+                {tab === 'letters' && <LeadLetters letters={letters} senderAddress={senderAddress} />}
+                {tab === 'add' && (
+                    <>
+                        <Section
+                            title="Formularz „bezpłatny audyt strony”"
+                            description="Firma sama podaje adres strony i e-mail, zaznacza zgodę na kontakt i dostaje raport mailem. U Ciebie pojawia się lead ze zgodą – bez wysyłki „na zimno”."
+                        >
+                            {publicAudit.enabled ? (
+                                <div className="grid gap-1.5">
+                                    <CopyLink url={publicAudit.url} />
+                                    <p className="text-muted-foreground text-xs">
+                                        Wstaw ten link na swojej stronie, w stopce maila i w wizytówce Google. Zgłoszenia mają na liście znaczek „sam
+                                        poprosił o audyt”.
+                                    </p>
+                                </div>
+                            ) : (
+                                <p className="text-muted-foreground text-sm">
+                                    Formularz jest wyłączony. Włączysz go w{' '}
+                                    <Link href="/admin/settings" className="underline underline-offset-2">
+                                        Ustawienia agencji → Automatyzacje
+                                    </Link>
+                                    .
+                                </p>
+                            )}
+                        </Section>
 
-                <Section
-                    title="Firmy"
-                    description="Na górze firmy, które otworzyły raport, potem te z największą liczbą rzeczy do poprawy."
-                    actions={
-                        toAudit > 0 ? (
-                            <Button variant="outline" size="sm" onClick={() => router.post('/leads/audit-all', {}, { preserveScroll: true })}>
-                                <ScanSearch className="size-4" /> Audytuj strony bez audytu ({toAudit})
-                            </Button>
-                        ) : undefined
-                    }
-                >
-                    <div className="mb-3 flex flex-wrap gap-1.5">
-                        {[...Object.entries(statuses), ['all', 'wszystkie'] as [string, string]].map(([k, label]) => (
-                            <Button key={k} variant={status === k ? 'default' : 'outline'} size="sm" onClick={() => go(k)}>
-                                {label}
-                                {k !== 'all' && counts[k] ? ` (${counts[k]})` : ''}
-                            </Button>
-                        ))}
-                    </div>
-                    {(Object.keys(techCounts).length > 0 || tech) && (
-                        <div className="mb-3 flex flex-wrap items-center gap-1.5">
-                            <span className="text-muted-foreground text-xs">Technologia strony:</span>
-                            <Button variant={tech === null ? 'secondary' : 'ghost'} size="sm" className="h-7" onClick={() => go(status, null)}>
-                                wszystkie
-                            </Button>
-                            {Object.entries(techs)
-                                .filter(([k]) => techCounts[k] || tech === k)
-                                .map(([k, label]) => (
-                                    <Button
-                                        key={k}
-                                        variant={tech === k ? 'secondary' : 'ghost'}
-                                        size="sm"
-                                        className="h-7"
-                                        onClick={() => go(status, k)}
-                                    >
-                                        {label.replace(/ \(.*\)$/, '')} ({techCounts[k] ?? 0})
+                        <div className="grid gap-4 lg:grid-cols-2">
+                            <Section
+                                title="Szukaj firm w Google"
+                                description="Branża + miasto, np. „kancelaria prawna” i „Poznań”. Jedna strona wyników to do 20 firm."
+                            >
+                                {!placesReady && (
+                                    <p className="mb-3 rounded-md border border-[#fab219]/50 bg-[#fab219]/10 px-3 py-2 text-sm">
+                                        Wyszukiwanie wymaga klucza Google Places API – wpisz go na serwerze w pliku <code>.env</code> jako{' '}
+                                        <code>GOOGLE_PLACES_API_KEY</code>. Do tego czasu możesz dodawać firmy ręcznie.
+                                    </p>
+                                )}
+                                <form
+                                    className="grid gap-3 sm:grid-cols-[1fr_1fr_auto_auto] sm:items-end"
+                                    onSubmit={(e) => {
+                                        e.preventDefault();
+                                        search.post('/leads/search', { preserveScroll: true });
+                                    }}
+                                >
+                                    <div className="grid gap-1.5">
+                                        <Label htmlFor="industry">Branża</Label>
+                                        <Input
+                                            id="industry"
+                                            required
+                                            value={search.data.industry}
+                                            onChange={(e) => search.setData('industry', e.target.value)}
+                                            placeholder="np. kancelaria prawna"
+                                        />
+                                    </div>
+                                    <div className="grid gap-1.5">
+                                        <Label htmlFor="city">Miasto</Label>
+                                        <Input
+                                            id="city"
+                                            required
+                                            value={search.data.city}
+                                            onChange={(e) => search.setData('city', e.target.value)}
+                                            placeholder="np. Poznań"
+                                        />
+                                    </div>
+                                    <div className="grid gap-1.5">
+                                        <Label htmlFor="pages">Ile firm</Label>
+                                        <NativeSelect
+                                            id="pages"
+                                            value={search.data.pages}
+                                            onChange={(e) => search.setData('pages', Number(e.target.value))}
+                                        >
+                                            <option value={1}>do 20</option>
+                                            <option value={2}>do 40</option>
+                                            <option value={3}>do 60</option>
+                                        </NativeSelect>
+                                    </div>
+                                    <Button type="submit" disabled={search.processing || !placesReady}>
+                                        <Search className="size-4" /> Szukaj
                                     </Button>
-                                ))}
+                                </form>
+                                <InputError message={search.errors.industry} className="mt-2" />
+                            </Section>
+
+                            <Section title="Dodaj firmę ręcznie">
+                                <form
+                                    className="grid gap-3 sm:grid-cols-3 sm:items-end"
+                                    onSubmit={(e) => {
+                                        e.preventDefault();
+                                        add.post('/leads', { preserveScroll: true, onSuccess: () => add.reset() });
+                                    }}
+                                >
+                                    <Input
+                                        required
+                                        value={add.data.name}
+                                        onChange={(e) => add.setData('name', e.target.value)}
+                                        placeholder="nazwa firmy"
+                                        aria-label="Nazwa firmy"
+                                    />
+                                    <Input
+                                        value={add.data.website_url}
+                                        onChange={(e) => add.setData('website_url', e.target.value)}
+                                        placeholder="strona, np. firma.pl"
+                                        aria-label="Strona"
+                                    />
+                                    <Input
+                                        type="email"
+                                        value={add.data.email}
+                                        onChange={(e) => add.setData('email', e.target.value)}
+                                        placeholder="e-mail"
+                                        aria-label="E-mail"
+                                    />
+                                    <Input
+                                        value={add.data.industry}
+                                        onChange={(e) => add.setData('industry', e.target.value)}
+                                        placeholder="branża"
+                                        aria-label="Branża"
+                                    />
+                                    <Input
+                                        value={add.data.city}
+                                        onChange={(e) => add.setData('city', e.target.value)}
+                                        placeholder="miasto"
+                                        aria-label="Miasto"
+                                    />
+                                    <Button type="submit" variant="outline" disabled={add.processing}>
+                                        <UserPlus className="size-4" /> Dodaj
+                                    </Button>
+                                </form>
+                                <InputError message={add.errors.website_url ?? add.errors.email} className="mt-2" />
+                            </Section>
                         </div>
-                    )}
-                    {leads.length === 0 ? (
-                        <EmptyState title="Brak firm na tej liście">Wyszukaj firmy w Google albo dodaj pierwszą ręcznie.</EmptyState>
-                    ) : (
-                        <ul className="grid gap-2">
-                            {leads.map((l) => (
-                                <LeadRow key={l.id} lead={l} statuses={statuses} variants={variants} techs={techs} aiReady={aiReady} carePlans={carePlans} />
+
+                        <Section
+                            title="Szukaj firm w CEIDG"
+                            description="Jednoosobowe działalności po kodzie PKD i mieście – także tylko nowo założone. Jedno wyszukiwanie sprawdza do 50 firm; e-mail, telefon i stronę system bierze z wpisu, jeśli firma je podała."
+                        >
+                            {!ceidgReady && (
+                                <p className="mb-3 rounded-md border border-[#fab219]/50 bg-[#fab219]/10 px-3 py-2 text-sm">
+                                    Wyszukiwanie wymaga bezpłatnego tokenu Hurtowni danych CEIDG (dane.biznes.gov.pl) – wpisz go na serwerze w pliku{' '}
+                                    <code>.env</code> jako <code>CEIDG_API_TOKEN</code>.
+                                </p>
+                            )}
+                            <form
+                                className="grid gap-3 sm:grid-cols-[1fr_1fr_1fr_1fr_auto] sm:items-end"
+                                onSubmit={(e) => {
+                                    e.preventDefault();
+                                    ceidg.post('/leads/ceidg', { preserveScroll: true });
+                                }}
+                            >
+                                <div className="grid gap-1.5">
+                                    <Label htmlFor="ceidg_pkd">Kod PKD</Label>
+                                    <Input
+                                        id="ceidg_pkd"
+                                        required
+                                        value={ceidg.data.pkd}
+                                        onChange={(e) => ceidg.setData('pkd', e.target.value)}
+                                        placeholder="np. 43.32.Z, 43.39.Z"
+                                    />
+                                </div>
+                                <div className="grid gap-1.5">
+                                    <Label htmlFor="ceidg_city">Miasto</Label>
+                                    <Input id="ceidg_city" required value={ceidg.data.city} onChange={(e) => ceidg.setData('city', e.target.value)} />
+                                </div>
+                                <div className="grid gap-1.5">
+                                    <Label htmlFor="ceidg_months">Firmy</Label>
+                                    <NativeSelect
+                                        id="ceidg_months"
+                                        value={ceidg.data.months}
+                                        onChange={(e) => ceidg.setData('months', e.target.value)}
+                                    >
+                                        <option value="">wszystkie aktywne</option>
+                                        <option value="3">założone w ostatnich 3 mies.</option>
+                                        <option value="6">założone w ostatnich 6 mies.</option>
+                                        <option value="12">założone w ostatnim roku</option>
+                                    </NativeSelect>
+                                </div>
+                                <div className="grid gap-1.5">
+                                    <Label htmlFor="ceidg_industry">Branża (opis)</Label>
+                                    <Input
+                                        id="ceidg_industry"
+                                        value={ceidg.data.industry}
+                                        onChange={(e) => ceidg.setData('industry', e.target.value)}
+                                        placeholder="np. stolarz"
+                                    />
+                                </div>
+                                <Button type="submit" disabled={ceidg.processing || !ceidgReady}>
+                                    <Search className="size-4" /> Szukaj
+                                </Button>
+                            </form>
+                            <InputError message={ceidg.errors.pkd} className="mt-2" />
+                        </Section>
+
+                        <Section
+                            title="Import listy firm"
+                            description="Wklej listę (jedna firma w linii) albo wybierz plik CSV / TXT. W linii może być adres strony, e-mail, telefon i nazwa – w dowolnej kolejności. Komórki skopiowane z Excela też działają."
+                        >
+                            <form
+                                className="grid gap-3"
+                                onSubmit={(e) => {
+                                    e.preventDefault();
+                                    imp.post('/leads/import', {
+                                        preserveScroll: true,
+                                        onSuccess: () => {
+                                            imp.reset();
+                                            setFileKey((k) => k + 1);
+                                        },
+                                    });
+                                }}
+                            >
+                                <textarea
+                                    value={imp.data.list}
+                                    onChange={(e) => imp.setData('list', e.target.value)}
+                                    rows={4}
+                                    placeholder={'firma-a.pl\nFirma B; firma-b.pl; biuro@firma-b.pl; 61 111 22 33'}
+                                    className="border-input bg-background w-full rounded-md border px-3 py-2 font-mono text-sm"
+                                    aria-label="Lista firm do importu"
+                                />
+                                <div className="grid gap-3 sm:grid-cols-[2fr_1fr_1fr_auto] sm:items-end">
+                                    <div className="grid gap-1.5">
+                                        <Label htmlFor="import_file">albo plik CSV / TXT (do 1 MB)</Label>
+                                        <Input
+                                            key={fileKey}
+                                            id="import_file"
+                                            type="file"
+                                            accept=".csv,.txt"
+                                            onChange={(e) => imp.setData('file', e.target.files?.[0] ?? null)}
+                                        />
+                                    </div>
+                                    <div className="grid gap-1.5">
+                                        <Label htmlFor="import_industry">Branża (wspólna)</Label>
+                                        <Input
+                                            id="import_industry"
+                                            value={imp.data.industry}
+                                            onChange={(e) => imp.setData('industry', e.target.value)}
+                                        />
+                                    </div>
+                                    <div className="grid gap-1.5">
+                                        <Label htmlFor="import_city">Miasto (wspólne)</Label>
+                                        <Input id="import_city" value={imp.data.city} onChange={(e) => imp.setData('city', e.target.value)} />
+                                    </div>
+                                    <Button type="submit" variant="outline" disabled={imp.processing || (!imp.data.list.trim() && !imp.data.file)}>
+                                        <Upload className="size-4" /> Importuj
+                                    </Button>
+                                </div>
+                                <InputError message={imp.errors.list ?? imp.errors.file} />
+                            </form>
+                        </Section>
+                    </>
+                )}
+                {tab === 'list' && (
+                    <Section
+                        title="Firmy"
+                        description="Na górze firmy, które otworzyły raport, potem te z największą liczbą rzeczy do poprawy."
+                        actions={
+                            toAudit > 0 ? (
+                                <Button variant="outline" size="sm" onClick={() => router.post('/leads/audit-all', {}, { preserveScroll: true })}>
+                                    <ScanSearch className="size-4" /> Audytuj strony bez audytu ({toAudit})
+                                </Button>
+                            ) : undefined
+                        }
+                    >
+                        <div className="mb-3 flex flex-wrap gap-1.5">
+                            {[...Object.entries(statuses), ['all', 'wszystkie'] as [string, string]].map(([k, label]) => (
+                                <Button key={k} variant={status === k ? 'default' : 'outline'} size="sm" onClick={() => go(k)}>
+                                    {label}
+                                    {k !== 'all' && counts[k] ? ` (${counts[k]})` : ''}
+                                </Button>
                             ))}
-                        </ul>
-                    )}
-                </Section>
+                        </div>
+                        {(Object.keys(techCounts).length > 0 || tech) && (
+                            <div className="mb-3 flex flex-wrap items-center gap-1.5">
+                                <span className="text-muted-foreground text-xs">Technologia strony:</span>
+                                <Button variant={tech === null ? 'secondary' : 'ghost'} size="sm" className="h-7" onClick={() => go(status, null)}>
+                                    wszystkie
+                                </Button>
+                                {Object.entries(techs)
+                                    .filter(([k]) => techCounts[k] || tech === k)
+                                    .map(([k, label]) => (
+                                        <Button
+                                            key={k}
+                                            variant={tech === k ? 'secondary' : 'ghost'}
+                                            size="sm"
+                                            className="h-7"
+                                            onClick={() => go(status, k)}
+                                        >
+                                            {label.replace(/ \(.*\)$/, '')} ({techCounts[k] ?? 0})
+                                        </Button>
+                                    ))}
+                            </div>
+                        )}
+                        {leads.length === 0 ? (
+                            <EmptyState title="Brak firm na tej liście">Dodasz je w zakładce „Dodaj firmy”.</EmptyState>
+                        ) : (
+                            <ul className="grid gap-2">
+                                {leads.map((l) => (
+                                    <LeadRow
+                                        key={l.id}
+                                        lead={l}
+                                        statuses={statuses}
+                                        variants={variants}
+                                        techs={techs}
+                                        aiReady={aiReady}
+                                        carePlans={carePlans}
+                                    />
+                                ))}
+                            </ul>
+                        )}
+                    </Section>
+                )}
             </div>
         </AppLayout>
     );

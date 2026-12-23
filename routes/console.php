@@ -282,6 +282,10 @@ Schedule::call(fn () => Client::active()->where('has_ads', false)->where('is_dem
 Schedule::command('leads:autopilot')->weekdays()->hourlyAt(20)->between('9:00', '15:30')->name('adpilot-leads-autopilot')->withoutOverlapping();
 Schedule::command('leads:inbox')->everyThirtyMinutes()->between('7:00', '20:00')->when(fn () => LeadInbox::configured())->name('adpilot-leads-inbox')->withoutOverlapping();
 Schedule::command('care:auto-check')->dailyAt('07:00')->name('adpilot-care-auto-check')->withoutOverlapping();
+// Obietnica z listów papierowych: dane firm, które nie zareagowały, usuwamy po roku
+Schedule::call(fn () => app(\App\Services\Growth\Letters::class)->prune())->monthlyOn(1, '02:00')->name('adpilot-letters-prune');
+Schedule::call(fn () => app(\App\Services\Growth\ClientOpportunities::class)->auditStale())->monthlyOn(3, '02:30')
+    ->when(fn () => (bool) \App\Models\Setting::get('client_audits', false))->name('adpilot-client-audits');
 Schedule::command('visual:check')->dailyAt('06:30')->name('adpilot-visual-check')->withoutOverlapping();
 Schedule::command('reports:work-auto')->weekdays()->dailyAt('16:00')->name('adpilot-work-reports');
 Schedule::command('adpilot:weekly')->weeklyOn(1, '07:30')->name('adpilot-weekly');

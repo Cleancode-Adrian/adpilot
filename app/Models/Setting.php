@@ -26,6 +26,7 @@ class Setting extends Model
         'agency_phone' => null,
         'agency_website' => null,
         'agency_sign_name' => null,     // nazwa w podpisie maili do firm; pusta = agency_name
+        'agency_address' => null,       // adres nadawcy na listach papierowych
         'agency_logo' => null,          // ścieżka w storage/app/public
         'brand_color' => '#2a78d6',
         'report_footer' => null,

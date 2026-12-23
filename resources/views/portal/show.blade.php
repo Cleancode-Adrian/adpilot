@@ -138,6 +138,14 @@
         </div>
     @endif
 
+    @if($referral)
+        <div class="card">
+            <h2>Znasz kogoś, kto potrzebuje pomocy ze stroną?</h2>
+            <div class="ink2">{{ $referral['text'] }}</div>
+            <p style="margin: 10px 0 0">Wyślij znajomej firmie ten link do bezpłatnego audytu:<br><a href="{{ $referral['url'] }}">{{ $referral['url'] }}</a></p>
+        </div>
+    @endif
+
     <p class="muted foot">{{ collect([$brand['name'], $brand['email'], $brand['phone']])->filter()->implode(' · ') }}<br>Ten adres jest tylko dla Ciebie – nie udostępniaj go dalej.</p>
 </div>
 </body>

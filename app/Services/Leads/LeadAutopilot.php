@@ -8,6 +8,7 @@ use App\Models\LeadCampaign;
 use App\Models\Setting;
 use App\Models\WebAudit;
 use App\Services\Care\Holidays;
+use App\Services\Growth\Letters;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Str;
 use Throwable;
@@ -16,7 +17,8 @@ use Throwable;
  * Automat pozyskiwania klientów. Jedno uruchomienie (co godzinę w dni robocze):
  * 1) gdy brakuje firm do kontaktu – dobiera nowe z Google dla kolejnej pary „branża + miasto”,
  * 2) zleca audyt stron firm, które go jeszcze nie mają,
- * 3) wysyła kilka pierwszych wiadomości – do dziennego limitu, jedna wiadomość na firmę.
+ * 3) w trybie „listy” zostawia firmy do wydruku listów, w trybie „e-mail” wysyła kilka pierwszych wiadomości dziennie.
+ *    Domyślnie listy: mail marketingowy bez wcześniejszej zgody jest w Polsce niedozwolony także wobec firm (PKE, art. 398).
  */
 class LeadAutopilot
 {
@@ -29,6 +31,11 @@ class LeadAutopilot
     public static function enabled(): bool
     {
         return (bool) Setting::get('leads_auto', false);
+    }
+
+    public static function byEmail(): bool
+    {
+        return Setting::get('leads_auto_channel', 'letter') === 'email';
     }
 
     /** @return array{skipped?: string, imported: int, audits: int, sent: int} */
@@ -47,7 +54,7 @@ class LeadAutopilot
         $minScore = (int) Setting::get('leads_auto_min_score', 30);
 
         // 1. Zapas firm: gotowe do wysyłki + czekające na audyt. Gdy mały – dobierz z Google.
-        $stock = $this->ready($minScore)->count() + Lead::where('status', 'new')->whereNotNull('website_url')->whereNull('score')->count();
+        $stock = (self::byEmail() ? $this->ready($minScore) : Letters::ready()->where('score', '>=', $minScore))->count() + Lead::where('status', 'new')->whereNotNull('website_url')->whereNull('score')->count();
         $sources = array_keys(array_filter(['places' => PlacesSearch::configured(), 'ceidg' => CeidgSearch::configured()]));
         if ($stock < $limit * 2 && $sources) {
             $campaign = LeadCampaign::where('active', true)->whereIn('source', $sources)
@@ -75,7 +82,12 @@ class LeadAutopilot
             $out['audits']++;
         }
 
-        // 3. Wysyłka: limit dzienny rozłożony na kilka godzin
+        // 3. Listy: drukuje je człowiek (Leady → Listy), automat niczego nie wysyła
+        if (! self::byEmail()) {
+            return $out;
+        }
+
+        // 4. Wysyłka: limit dzienny rozłożony na kilka godzin
         $batch = min($remaining, max(1, (int) ceil($limit / 6)));
         $variant = (string) Setting::get('leads_auto_variant', 'ask');
         foreach ($this->ready($minScore)->limit($batch * 4)->get() as $lead) {

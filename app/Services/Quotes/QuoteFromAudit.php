@@ -39,6 +39,30 @@ class QuoteFromAudit
         return (float) (Setting::get('target_hourly_rate') ?: 150);
     }
 
+    /** Propozycja opieki dla technologii strony: [nazwa, opis, cena miesięczna]. */
+    public static function care(?string $tech): array
+    {
+        return self::CARE[$tech] ?? self::CARE['custom'];
+    }
+
+    /** Szybki szacunek wartości poprawek z audytu – te same reguły co pozycje oferty. @return array{urgent: int, medium: int, value: float} */
+    public static function estimate(WebAudit $audit): array
+    {
+        $value = 0.0;
+        $n = [];
+        foreach (self::LABELS as $sev => [$bucket]) {
+            $n[$sev] = count($audit->report['plan'][$bucket] ?? []);
+            $value += $n[$sev] ? self::hours($n[$sev], $sev) * self::hourlyRate() : 0;
+        }
+
+        return ['urgent' => $n['pilne'], 'medium' => $n['srednie'], 'value' => round($value, 2)];
+    }
+
+    private static function hours(int $count, string $sev): float
+    {
+        return max(1, ceil($count * self::HOURS[$sev] * 2) / 2);
+    }
+
     public function create(Client $client, WebAudit $audit, ?string $tech = null): Quote
     {
         $report = $audit->report ?? app(AuditReportBuilder::class)->build($audit, $audit->areas ?? [], null, null);
@@ -55,7 +79,7 @@ class QuoteFromAudit
             }
             $titles = array_map(fn ($i) => '– '.rtrim((string) $i['title'], '.'), array_slice($list, 0, 8));
             $items[] = ["{$name} ({$n})", $lead.":\n".implode("\n", $titles).($n > 8 ? "\n– oraz ".($n - 8).' kolejnych z raportu' : ''),
-                max(1, ceil($n * self::HOURS[$sev] * 2) / 2), 'godz.', $rate, null];
+                self::hours($n, $sev), 'godz.', $rate, null];
         }
         if ($care = self::CARE[$tech] ?? null) {
             $items[] = [$care[0], $care[1], 1, 'mies.', $care[2], 'monthly'];
